@@ -1,23 +1,11 @@
-import { request } from "./client";
-
-export interface Like {
-  id: string;
-  user_id: string;
-  track_id: string;
-  created_at: string;
+import { requestWithAuth } from "./client";
+export interface Like { id: string; user_id: string; track_id: string; created_at: string; }
+export async function getUserLikes(token?: string): Promise<Like[]> {
+  return requestWithAuth<Like[]>("/likes", {}, token);
 }
-
-export async function getUserLikes(userId: string): Promise<Like[]> {
-  return request<Like[]>(`/likes?user_id=${encodeURIComponent(userId)}`);
+export async function createLike(trackId: string, token?: string): Promise<Like> {
+  return requestWithAuth<Like>("/likes", { method: "POST", body: JSON.stringify({ track_id: trackId }) }, token);
 }
-
-export async function createLike(userId: string, trackId: string): Promise<Like> {
-  return request<Like>("/likes", {
-    method: "POST",
-    body: JSON.stringify({ user_id: userId, track_id: trackId }),
-  });
-}
-
-export async function deleteLike(userId: string, trackId: string): Promise<void> {
-  await request<void>(`/likes/track/${encodeURIComponent(trackId)}?user_id=${encodeURIComponent(userId)}`, { method: "DELETE" });
+export async function deleteLike(trackId: string, token?: string): Promise<void> {
+  return requestWithAuth<void>(`/likes/track/${encodeURIComponent(trackId)}`, { method: "DELETE" }, token);
 }

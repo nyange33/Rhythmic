@@ -172,9 +172,9 @@ export function TrackRow({
 
       <div className="min-w-0">
         <div className="flex items-center gap-2">
-          <h3 className="truncate text-sm font-semibold text-white">
+          <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("rhythmic:open-track", { detail: track.id }))} className="min-w-0 truncate text-left text-sm font-semibold text-white transition hover:text-pink-300" title="Open track details">
             {track.title}
-          </h3>
+          </button>
 
           {active && (
             <span className="rounded-full bg-pink-400/10 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-pink-400">

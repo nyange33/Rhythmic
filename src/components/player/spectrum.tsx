@@ -21,7 +21,7 @@ export default function Spectrum({ engine }: { engine: AudioEngine | null }) {
         for (let i = 0; i < bars; i++) {
           const value = data[i * step] / 255;
           const barHeight = value * height;
-          ctx.fillStyle = "rgba(52, 211, 153, 0.7)";
+          ctx.fillStyle = "rgba(247, 201, 222, 0.82)";
           ctx.fillRect(i * (barWidth + gap), height - barHeight, barWidth, barHeight);
         }
       }

@@ -17,3 +17,7 @@ Thumbs.db
 
 # TypeScript build info
 *.tsbuildinfo
+
+# Go build output
+/cmd/api/rhythmic-api
+/cmd/api/rhythmic-api.exe

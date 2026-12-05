@@ -4,7 +4,6 @@ import { useAudioPlayer } from "./hooks/useAudioPlayer";
 import { useEqualizer } from "./hooks/useEqualizer";
 import { EQ_FREQUENCIES } from "./audio/audioEngine";
 import type { Track } from "./types/track";
-import Spectrum from "./components/player/spectrum";
 import { Cover, NavItem, TrackRow } from "./components/musicComponents";
 import MusicPages from "./components/pages/musicPages";
 import { PlaylistDialog, UploadMusicDialog, type PlaylistType, type UploadType } from "./components/dialogs/musicDialogs";
@@ -14,6 +13,10 @@ import ArtistPage from "./components/pages/artistPage";
 import AlbumDetailPage from "./components/pages/albumDetailPage";
 import HeaderSearch from "./components/headerSearch";
 import LandingPage from "./components/pages/landingPage";
+import TrackDetailPage from "./components/pages/trackDetailPage";
+import Spectrum from "./components/player/spectrum";
+import { addListeningHistory, getListeningHistory, recordTrackPlay } from "./api/history";
+import { translateDom, type Language } from "./utils/i18n";
 import { getAllTracks, createTrack as createApiTrack, uploadAudio, uploadCover } from "./api/tracks";
 import { getUserPlaylists, createPlaylist as createApiPlaylist, deletePlaylist as deleteApiPlaylist, addTrackToPlaylist, removeTrackFromPlaylist } from "./api/playlists";
 import { getAllAlbums, createAlbum, addTrackToAlbum, type Album } from "./api/albums";
@@ -25,15 +28,14 @@ import { mapApiAlbum, mapApiPlaylist, mapApiTrack } from "./utils/trackAdapter";
 import {
   Bell,
   Disc3,
-  FileAudio,
   ChevronDown,
   Compass,
   Heart,
+  History,
   Home,
   Library,
   ListMusic,
   Menu,
-  MoreHorizontal,
   Pause,
   Play,
   Plus,
@@ -48,7 +50,12 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+
+const eqBands = EQ_FREQUENCIES.map((frequency) => ({
+  frequency: String(frequency),
+  label: frequency >= 1000 ? `${frequency / 1000} kHz` : `${frequency} Hz`,
+}));
 
 const genres = [
   {
@@ -72,11 +79,6 @@ const genres = [
     color: "from-stone-300 to-pink-600",
   },
 ];
-
-const eqBands = EQ_FREQUENCIES.map((frequency) => ({
-  frequency: String(frequency),
-  label: frequency >= 1000 ? `${frequency / 1000} kHz` : `${frequency} Hz`,
-}));
 
 function ArtistAvatar({ size = "large", avatarUrl, showArtistDefault = false }: { size?: "small" | "large"; avatarUrl?: string | null; showArtistDefault?: boolean }) {
   const [imageFailed, setImageFailed] = useState(false);
@@ -145,7 +147,7 @@ function Equalizer({
   if (!open) return null;
 
   return (
-    <div className="absolute bottom-[calc(100%+12px)] right-4 w-[min(680px,calc(100vw-32px))] overflow-hidden rounded-3xl border border-white/[0.08] bg-[#242424]/98 p-5 shadow-2xl backdrop-blur-2xl">
+    <div className="equalizer-panel absolute bottom-[calc(100%+12px)] right-4 w-[min(680px,calc(100vw-32px))] overflow-hidden rounded-3xl border border-white/[0.08] bg-[#242424]/98 p-5 shadow-2xl backdrop-blur-2xl">
       <div className="mb-5 flex items-center justify-between">
         <div>
           <h3 className="font-semibold text-white">Equalizer</h3>
@@ -155,24 +157,21 @@ function Equalizer({
           <X size={17} />
         </button>
       </div>
-
       <div className="mb-4 rounded-2xl border border-white/[0.05] bg-black/20 px-3 py-2">
         <Spectrum engine={engine} />
       </div>
-
       <div className="mb-6 flex flex-wrap gap-2">
         {Object.keys(presets).map((name) => (
-          <button key={name} onClick={() => onPreset(name)} className={`rounded-lg px-3 py-1.5 text-[11px] transition ${preset === name ? "bg-pink-400 text-black" : "bg-white/[0.04] text-zinc-500 hover:text-white"}`}>
+          <button key={name} onClick={() => onPreset(name)} className={`rounded-lg px-3 py-1.5 text-[11px] transition ${preset === name ? "bg-pink-200 text-black" : "bg-white/[0.04] text-zinc-500 hover:text-white"}`}>
             {name}
           </button>
         ))}
       </div>
-
-      <div className="grid grid-cols-10 gap-3">
+      <div className="grid grid-cols-5 gap-3 sm:grid-cols-10">
         {eqBands.map((band, index) => (
           <div key={band.frequency} className="flex flex-col items-center">
             <div className="relative h-36">
-              <input type="range" min="-12" max="12" step="0.5" value={bands[index] ?? 0} onChange={(e) => onBand(index, Number(e.target.value))} className="eq-slider absolute left-1/2 top-1/2 h-32 w-2 -translate-x-1/2 -translate-y-1/2" style={{ writingMode: "vertical-lr", direction: "rtl" }} />
+              <input type="range" min="-12" max="12" step="0.5" value={bands[index] ?? 0} onChange={(event) => onBand(index, Number(event.target.value))} className="eq-slider absolute left-1/2 top-1/2 h-32 w-2 -translate-x-1/2 -translate-y-1/2" style={{ writingMode: "vertical-lr", direction: "rtl" }} />
             </div>
             <span className="text-[9px] text-zinc-600">{band.label}</span>
             <span className="mt-1 text-[9px] tabular-nums text-zinc-500">{bands[index] > 0 ? "+" : ""}{bands[index]} dB</span>
@@ -195,22 +194,35 @@ function parseDuration(value: string) {
   return minutes * 60 + seconds;
 }
 
-function profileNameKey(userId: string) { return `rhythmic-profile-name:${userId}`; }
-function profileBioKey(userId: string) { return `rhythmic-profile-bio:${userId}`; }
-function savedAlbumsKey(userId: string) { return `rhythmic-saved-albums:${userId}`; }
-function withSavedProfile<T extends { id: string; username: string }>(user: T): T {
-  const savedName = localStorage.getItem(profileNameKey(user.id));
-  return savedName ? { ...user, username: savedName } : user;
+function parseMetric(value: string) {
+  const normalized = value.trim().toUpperCase();
+  const amount = Number.parseFloat(normalized);
+  if (!Number.isFinite(amount)) return 0;
+  if (normalized.endsWith("M")) return Math.round(amount * 1_000_000);
+  if (normalized.endsWith("K")) return Math.round(amount * 1_000);
+  return amount;
 }
 
+function formatMetric(value: number) {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (value >= 1_000) return `${Math.round(value / 1_000)}K`;
+  return String(value);
+}
+
+function savedAlbumsKey(userId: string) { return `rhythmic-saved-albums:${userId}`; }
 export default function App() {
-  const [page, setPage] = useState<"home" | "explore" | "profile" | "artist" | "album" | "library" | "liked" | "notifications" | "playlists">("home");
+  const [page, setPage] = useState<"home" | "explore" | "profile" | "artist" | "album" | "track" | "library" | "liked" | "history" | "notifications" | "playlists">("home");
   const [tracks, setTracks] = useState(fallbackTracks);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<number | null>(null);
   const [selectedProfileName, setSelectedProfileName] = useState("");
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
-  const [albumReturnPage, setAlbumReturnPage] = useState<"profile" | "artist" | "library" | "playlists" | "explore" | "home">("profile");
+  const [selectedTrackId, setSelectedTrackId] = useState<number | null>(null);
+  const [trackReturnPage, setTrackReturnPage] = useState<typeof page>("home");
+  const [historyIds, setHistoryIds] = useState<number[]>([]);
+  const lastHistoryTrack = useRef<number | null>(null);
+  const [language, setLanguage] = useState<Language>(() => localStorage.getItem("rhythmic-language") === "en" ? "en" : "ru");
+  const [albumReturnPage, setAlbumReturnPage] = useState<Exclude<typeof page, "album" | "track">>("profile");
   const [allAlbums, setAllAlbums] = useState<Album[]>([]);
   const [savedAlbumIds, setSavedAlbumIds] = useState<string[]>([]);
   const [profileBio, setProfileBio] = useState("");
@@ -237,6 +249,50 @@ export default function App() {
   const [playlistOpen, setPlaylistOpen] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   useEffect(() => {
+    document.documentElement.lang = language;
+    const apply = () => translateDom(document.body, language);
+    apply();
+    const observer = new MutationObserver(apply);
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "title", "aria-label"] });
+    return () => observer.disconnect();
+  }, [language]);
+
+  const trackIdentity = tracks.map((track) => track.backendId || track.id).join("|");
+
+  useEffect(() => {
+    const key = sessionUser ? `rhythmic-history:${sessionUser.id}` : "rhythmic-history:guest";
+    try {
+      const stored = JSON.parse(localStorage.getItem(key) || "[]");
+      setHistoryIds(Array.isArray(stored) ? stored.filter((id): id is number => Number.isInteger(id)).slice(0, 20) : []);
+    } catch {
+      setHistoryIds([]);
+    }
+    if (sessionUser) {
+      const token = localStorage.getItem("token") || undefined;
+      void getListeningHistory(token).then((items) => {
+        const serverIds = items.map((item) => tracks.find((track) => track.backendId === item.track_id)?.id).filter((id): id is number => id !== undefined);
+        if (serverIds.length) {
+          const unique = [...new Set(serverIds)].slice(0, 20);
+          setHistoryIds(unique);
+          localStorage.setItem(key, JSON.stringify(unique));
+        }
+      }).catch(() => undefined);
+    }
+  }, [sessionUser?.id, trackIdentity]);
+
+  useEffect(() => {
+    const openTrack = (event: Event) => {
+      const trackId = (event as CustomEvent<number>).detail;
+      if (!Number.isFinite(trackId)) return;
+      setTrackReturnPage(page);
+      setSelectedTrackId(trackId);
+      setPage("track");
+    };
+    window.addEventListener("rhythmic:open-track", openTrack);
+    return () => window.removeEventListener("rhythmic:open-track", openTrack);
+  }, [page]);
+
+  useEffect(() => {
     if (!sessionUser) {
       setAvatarUrl(null);
       return;
@@ -262,13 +318,16 @@ export default function App() {
     getCurrentUser(token).then((user) => {
       if (!active) return;
       localStorage.setItem("user", JSON.stringify(user));
-      setSessionUser(withSavedProfile(user));
+      setSessionUser(user);
     }).catch((error) => {
       if (!active) return;
       console.error("Session validation failed:", error);
       localStorage.removeItem("token");
       localStorage.removeItem("user");
       setSessionUser(null);
+      setLikedIds([]);
+      setPlaylists([]);
+      setSavedAlbumIds([]);
     });
     return () => { active = false; };
   }, []);
@@ -290,8 +349,7 @@ export default function App() {
       setSavedAlbumIds([]);
       return;
     }
-    const storedBio = localStorage.getItem(profileBioKey(sessionUser.id));
-    setProfileBio(storedBio !== null ? storedBio : sessionUser.bio || "");
+    setProfileBio(sessionUser.bio || "");
     try {
       setSavedAlbumIds(JSON.parse(localStorage.getItem(savedAlbumsKey(sessionUser.id)) || "[]"));
     } catch {
@@ -320,7 +378,7 @@ export default function App() {
     if (!sessionUser) return;
     let active = true;
     const token = localStorage.getItem("token") || undefined;
-    Promise.all([getUserLikes(sessionUser.id), getUserPlaylists(sessionUser.id), getAllAlbums()]).then(([likes, apiPlaylists, albums]) => {
+    Promise.all([getUserLikes(token), getUserPlaylists(token), getAllAlbums()]).then(([likes, apiPlaylists, albums]) => {
       if (!active) return;
       const likedTrackIds = likes.map((like) => tracks.find((track) => track.backendId === like.track_id)?.id).filter((id): id is number => id !== undefined);
       setLikedIds(likedTrackIds);
@@ -337,7 +395,7 @@ export default function App() {
       if (active && token) console.error("Failed to load account library:", error);
     });
     return () => { active = false; };
-  }, [sessionUser?.id, tracks]);
+  }, [sessionUser?.id, trackIdentity]);
 
   const {
     engine,
@@ -359,6 +417,24 @@ export default function App() {
   const currentTrack = tracks.find((track) => track.id === currentId) ?? tracks[0];
   const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
 
+  useEffect(() => {
+    if (currentId == null || lastHistoryTrack.current === currentId) return;
+    lastHistoryTrack.current = currentId;
+    const played = tracks.find((track) => track.id === currentId);
+    if (!played) return;
+    setHistoryIds((current) => {
+      const next = [currentId, ...current.filter((id) => id !== currentId)].slice(0, 20);
+      const key = sessionUser ? `rhythmic-history:${sessionUser.id}` : "rhythmic-history:guest";
+      localStorage.setItem(key, JSON.stringify(next));
+      return next;
+    });
+    setTracks((current) => current.map((item) => item.id === currentId ? { ...item, plays: formatMetric(parseMetric(item.plays) + 1) } : item));
+    if (played.backendId) {
+      if (localStorage.getItem("token")) void addListeningHistory(played.backendId).catch(() => undefined);
+      void recordTrackPlay(played.backendId).catch(() => undefined);
+    }
+  }, [currentId, tracks, sessionUser?.id]);
+
   const toggleLikeTrack = (id: number) => {
     const track = tracks.find((item) => item.id === id);
     const wasLiked = likedIds.includes(id);
@@ -367,8 +443,11 @@ export default function App() {
       localStorage.setItem("rhythmic-liked", JSON.stringify(next));
       return next;
     });
+    if (track) {
+      setTracks((current) => current.map((item) => item.id === id ? { ...item, likes: formatMetric(Math.max(0, parseMetric(item.likes) + (wasLiked ? -1 : 1))) } : item));
+    }
     if (sessionUser && track?.backendId) {
-      const action = wasLiked ? deleteLike(sessionUser.id, track.backendId) : createLike(sessionUser.id, track.backendId);
+      const action = wasLiked ? deleteLike(track.backendId, localStorage.getItem("token") || undefined) : createLike(track.backendId, localStorage.getItem("token") || undefined);
       void action.catch((error) => console.error("Failed to update liked tracks:", error));
     }
   };
@@ -392,7 +471,7 @@ export default function App() {
   };
 
   const openAlbumPage = (id: string) => {
-    setAlbumReturnPage(page);
+    setAlbumReturnPage(page === "album" || page === "track" ? "home" : page);
     setSelectedAlbumId(id);
     setPage("album");
   };
@@ -402,7 +481,7 @@ export default function App() {
     const token = localStorage.getItem("token") || undefined;
     try {
       if (playlistType === "Playlist") {
-        const created = await createApiPlaylist({ name: playlistName.trim(), description: "A collection made on Rhythmic", is_public: true }, sessionUser.id, token);
+        const created = await createApiPlaylist({ name: playlistName.trim(), description: "A collection made on Rhythmic", is_public: true }, token);
         savePlaylists([...playlists, mapApiPlaylist(created, playlists.length, tracks)]);
       } else {
         if (sessionUser.role !== "artist") {
@@ -480,8 +559,6 @@ export default function App() {
     try {
       const savedUser = await updateProfile({ username: normalizedName, bio: nextBio }, token);
       const updatedUser = { ...sessionUser, ...savedUser };
-      localStorage.setItem(profileNameKey(sessionUser.id), normalizedName);
-      localStorage.setItem(profileBioKey(sessionUser.id), nextBio);
       localStorage.setItem("user", JSON.stringify(updatedUser));
       setSessionUser(updatedUser);
       setSelectedProfileName(normalizedName);
@@ -608,11 +685,13 @@ export default function App() {
       <>
         <LandingPage
           theme={theme}
+          language={language}
+          onLanguageChange={(next) => { setLanguage(next); localStorage.setItem("rhythmic-language", next); }}
           onSignUp={() => { setAuthMode("signUp"); setAuthOpen(true); }}
           onSignIn={() => { setAuthMode("signIn"); setAuthOpen(true); }}
           onToggleTheme={() => { const nextTheme = theme === "light" ? "dark" : "light"; setTheme(nextTheme); localStorage.setItem("rhythmic-theme", nextTheme); }}
         />
-        <AuthDialog open={authOpen} mode={authMode} theme={theme} onModeChange={setAuthMode} onClose={() => setAuthOpen(false)} onAuthenticated={(response) => { setSessionUser(withSavedProfile(response.user)); setAuthOpen(false); }} />
+        <AuthDialog open={authOpen} mode={authMode} theme={theme} onModeChange={setAuthMode} onClose={() => setAuthOpen(false)} onAuthenticated={(response) => { setSessionUser(response.user); setAuthOpen(false); }} />
       </>
     );
   }
@@ -660,6 +739,7 @@ export default function App() {
               <NavItem icon={Library} active={page === "library"} onClick={() => openPage("library")}>Library</NavItem>
               <NavItem icon={ListMusic} active={page === "playlists"} onClick={() => openPage("playlists")}>Playlists / albums</NavItem>
               <NavItem icon={Heart} active={page === "liked"} onClick={() => openPage("liked")}>Liked tracks</NavItem>
+              <NavItem icon={History} active={page === "history"} onClick={() => openPage("history")}>Listening history</NavItem>
             </div>
           </div>
 
@@ -751,6 +831,7 @@ export default function App() {
               <NavItem icon={Library} onClick={() => openPage("library")}>Library</NavItem>
               <NavItem icon={ListMusic} onClick={() => openPage("playlists")}>Playlists / albums</NavItem>
               <NavItem icon={Heart} onClick={() => openPage("liked")}>Liked tracks</NavItem>
+              <NavItem icon={History} onClick={() => openPage("history")}>Listening history</NavItem>
             </div>
 
             <button
@@ -799,6 +880,10 @@ export default function App() {
 
           
           <div className="ml-auto flex items-center gap-2">
+            <div className="flex items-center rounded-xl border border-white/[0.08] bg-white/[0.04] p-1 text-[10px] font-semibold">
+              <button onClick={() => { setLanguage("ru"); localStorage.setItem("rhythmic-language", "ru"); }} className={`rounded-lg px-2 py-1.5 transition ${language === "ru" ? "bg-pink-200 text-black" : "text-zinc-500 hover:text-white"}`}>RU</button>
+              <button onClick={() => { setLanguage("en"); localStorage.setItem("rhythmic-language", "en"); }} className={`rounded-lg px-2 py-1.5 transition ${language === "en" ? "bg-pink-200 text-black" : "text-zinc-500 hover:text-white"}`}>EN</button>
+            </div>
             <button
               type="button"
               aria-label={theme === "light" ? "Включить тёмную тему" : "Включить светлую тему"}
@@ -808,17 +893,17 @@ export default function App() {
             >
               {theme === "light" ? <Moon size={18} /> : <Sun size={18} />}
             </button>
-            {sessionUser ? <><span className="hidden max-w-32 truncate text-xs text-zinc-500 sm:block">{sessionUser.username}</span><button onClick={() => { localStorage.removeItem("token"); localStorage.removeItem("user"); setSessionUser(null); setPlaylistType("Playlist"); setAuthMode("signIn"); setPage("home"); setSelectedProfileName(""); }} className="header-action-button rounded-xl border border-white/[0.08] px-4 py-2 text-sm transition hover:border-pink-300/30">Sign out</button></> : <><button onClick={() => { setAuthMode("signIn"); setAuthOpen(true); }} className="header-action-button hidden rounded-xl px-4 py-2 text-sm transition hover:bg-white/[0.04] sm:block">Sign in</button><button onClick={() => { setAuthMode("signUp"); setAuthOpen(true); }} className="header-action-button rounded-xl bg-pink-200 px-4 py-2 text-sm font-semibold transition hover:bg-pink-100">Sign up</button></>}
+            {sessionUser ? <><span className="hidden max-w-32 truncate text-xs text-zinc-500 sm:block">{sessionUser.username}</span><button onClick={() => { localStorage.removeItem("token"); localStorage.removeItem("user"); setSessionUser(null); setLikedIds([]); setPlaylists([]); setSavedAlbumIds([]); setPlaylistType("Playlist"); setAuthMode("signIn"); setPage("home"); setSelectedProfileName(""); }} className="header-action-button rounded-xl border border-white/[0.08] px-4 py-2 text-sm transition hover:border-pink-300/30">Sign out</button></> : <><button onClick={() => { setAuthMode("signIn"); setAuthOpen(true); }} className="header-action-button hidden rounded-xl px-4 py-2 text-sm transition hover:bg-white/[0.04] sm:block">Sign in</button><button onClick={() => { setAuthMode("signUp"); setAuthOpen(true); }} className="header-action-button rounded-xl bg-pink-200 px-4 py-2 text-sm font-semibold transition hover:bg-pink-100">Sign up</button></>}
           </div>
         </header>
 
         <div key={page} className="page-transition">
         {page === "explore" ? (
           <ExplorePage tracks={tracks} query={searchQuery} playingId={playingId} likedIds={likedIds} onPlay={(id) => void handlePlayTrack(id)} onLike={toggleLikeTrack} onOpenArtist={openArtistPage} />
-        ) : page === "library" || page === "liked" || page === "notifications" || page === "playlists" ? (
+        ) : page === "library" || page === "liked" || page === "history" || page === "notifications" || page === "playlists" ? (
           <MusicPages
             page={page}
-            tracks={tracks}
+            tracks={page === "history" ? historyIds.map((id) => tracks.find((track) => track.id === id)).filter((track): track is Track => !!track) : tracks}
             likedIds={likedIds}
             playlists={playlists}
             playingId={playingId}
@@ -833,6 +918,15 @@ export default function App() {
             onOpenAlbum={openAlbumPage}
             onOpenArtist={openArtistPage}
           />
+        ) : page === "track" ? (
+          selectedTrackId != null && tracks.some((track) => track.id === selectedTrackId) ? <TrackDetailPage
+            track={tracks.find((track) => track.id === selectedTrackId)!}
+            liked={likedIds.includes(selectedTrackId)}
+            user={{ id: sessionUser.id, username: sessionUser.username }}
+            onBack={() => setPage(trackReturnPage === "track" ? "home" : trackReturnPage)}
+            onPlay={() => void handlePlayTrack(selectedTrackId)}
+            onLike={() => toggleLikeTrack(selectedTrackId)}
+          /> : <div className="px-8 py-16 text-sm text-zinc-500">Трек не найден.</div>
         ) : page === "artist" ? (
           <ArtistPage
             artistName={selectedProfileName || sessionUser.username}
@@ -1012,7 +1106,7 @@ export default function App() {
         theme={theme}
         onModeChange={setAuthMode}
         onClose={() => setAuthOpen(false)}
-        onAuthenticated={(response) => { setSessionUser(withSavedProfile(response.user)); if (response.user.role !== "artist") setPlaylistType("Playlist"); setAuthOpen(false); }}
+        onAuthenticated={(response) => { setSessionUser(response.user); if (response.user.role !== "artist") setPlaylistType("Playlist"); setAuthOpen(false); }}
       />
 
       <PlaylistDialog
@@ -1048,16 +1142,15 @@ export default function App() {
       <div className="fixed bottom-0 left-0 right-0 z-50 border-t border-white/[0.07] bg-[#202020]/98 backdrop-blur-2xl lg:left-[250px]">
         <div className="relative mx-auto max-w-[1600px] px-4 py-3 lg:px-6">
           <Equalizer open={eqOpen} onClose={() => setEqOpen(false)} preset={preset} bands={bands} presets={presets} onPreset={selectPreset} onBand={setBand} engine={engine} />
-
           <div className="grid grid-cols-[minmax(280px,1fr)_auto_minmax(280px,1fr)] items-center gap-6">
             
             <div className="flex min-w-0 items-center gap-4">
               <Cover track={currentTrack} size="player" />
 
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-white">
+                <button type="button" onClick={() => { setTrackReturnPage(page); setSelectedTrackId(currentTrack.id); setPage("track"); }} className="block max-w-full truncate text-left text-sm font-semibold text-white transition hover:text-pink-300">
                   {currentTrack.title}
-                </p>
+                </button>
 
                 <button type="button" onClick={() => openArtistPage(currentTrack.artist)} className="mt-1 block max-w-full truncate text-left text-xs text-zinc-500 transition hover:text-pink-300 hover:underline" aria-label={`Open artist ${currentTrack.artist}`}>
                   {currentTrack.artist}
@@ -1193,11 +1286,9 @@ export default function App() {
 
               <button
                 onClick={() => setEqOpen((value) => !value)}
-                className={`rounded-xl px-3 py-2 text-[10px] font-semibold uppercase tracking-wider transition ${
-                  eqOpen
-                    ? "bg-pink-400/10 text-pink-400"
-                    : "text-zinc-600 hover:bg-white/[0.04] hover:text-white"
-                }`}
+                className={`rounded-xl px-3 py-2 text-[10px] font-semibold uppercase tracking-wider transition ${eqOpen ? "bg-pink-400/10 text-pink-400" : "text-zinc-600 hover:bg-white/[0.04] hover:text-white"}`}
+                aria-label="Equalizer"
+                title="Equalizer"
               >
                 EQ
               </button>
@@ -1251,7 +1342,7 @@ export default function App() {
           border-radius: 999px;
           background: #ec4899;
           border: 0;
-          box-shadow: 0 0 10px rgba(52, 211, 153, 0.45);
+          box-shadow: 0 0 10px rgba(247, 201, 222, 0.45);
         }
 
         .progress-slider::-moz-range-thumb {

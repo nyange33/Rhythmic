@@ -4,7 +4,7 @@ import type { PlaylistItem } from "../../types/playlist";
 import { TrackRow } from "../musicComponents";
 import PlaylistDetailPage from "./playlistDetailPage";
 
-export type MusicPage = "home" | "explore" | "profile" | "library" | "liked" | "notifications" | "playlists";
+export type MusicPage = "home" | "explore" | "profile" | "library" | "liked" | "history" | "notifications" | "playlists";
 
 type Props = {
   page: Exclude<MusicPage, "home" | "explore" | "profile">;
@@ -40,6 +40,12 @@ export default function MusicPages({ page, tracks, likedIds, playlists, playingI
           {playlists.map((item) => <button key={`${item.type}-${item.id}`} onClick={() => onOpenPlaylist(item.id)} className="group rounded-2xl border border-white/[0.07] bg-white/[0.025] p-5 text-left transition hover:-translate-y-0.5 hover:border-pink-300/30"><div className="mb-8 flex h-11 w-11 items-center justify-center rounded-xl bg-pink-200/10 text-pink-300">{item.type === "Album" ? <Disc3 size={22} /> : <ListMusic size={22} />}</div><h2 className="font-semibold">{item.name}</h2><p className="mt-1 text-xs text-zinc-500">{item.type} · {item.trackIds.length} tracks</p></button>)}
         </div>
         <h2 className="mt-10 text-xl font-bold">Recently added</h2><div className="mt-4 space-y-1">{tracks.map((track) => <TrackRow key={track.id} track={track} active={track.id === playingId} liked={likedIds.includes(track.id)} onPlay={() => onPlay(track.id)} onLike={() => onLike(track.id)} onOpenArtist={onOpenArtist} />)}</div>
+      </>}
+
+      {page === "history" && <>
+        <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-pink-400">Recently played</p><h1 className="mt-2 text-3xl font-bold">Listening history</h1><p className="mt-2 text-sm text-zinc-500">Последние 20 уникальных треков, которые ты слушал.</p>
+        <div className="mt-8 space-y-1">{tracks.map((track) => <TrackRow key={track.id} track={track} active={track.id === playingId} liked={likedIds.includes(track.id)} onPlay={() => onPlay(track.id)} onLike={() => onLike(track.id)} onOpenArtist={onOpenArtist} />)}</div>
+        {tracks.length === 0 && <div className="mt-8 rounded-2xl border border-dashed border-white/10 p-10 text-center"><Disc3 className="mx-auto text-pink-300" size={28} /><h2 className="mt-4 font-semibold">History is empty</h2><p className="mt-2 text-sm text-zinc-500">Tracks you play will appear here.</p></div>}
       </>}
 
       {page === "liked" && <>

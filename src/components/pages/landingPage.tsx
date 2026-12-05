@@ -1,11 +1,13 @@
 type LandingPageProps = {
   theme: "light" | "dark";
+  language: "ru" | "en";
+  onLanguageChange: (language: "ru" | "en") => void;
   onSignUp: () => void;
   onSignIn: () => void;
   onToggleTheme: () => void;
 };
 
-export default function LandingPage({ theme, onSignUp, onSignIn, onToggleTheme }: LandingPageProps) {
+export default function LandingPage({ theme, language, onLanguageChange, onSignUp, onSignIn, onToggleTheme }: LandingPageProps) {
   return (
     <div className="app-shell landing-page relative flex min-h-screen items-center justify-center overflow-hidden px-5 py-12" data-theme={theme}>
       <div className="landing-noise" aria-hidden="true" />
@@ -20,7 +22,11 @@ export default function LandingPage({ theme, onSignUp, onSignIn, onToggleTheme }
           <path d="M-80 680 C 160 830, 330 500, 530 690 S 850 830, 1040 650 S 1320 510, 1520 720" />
         </svg>
       </div>
-      <section className="landing-content relative z-10 mx-auto flex w-full max-w-4xl flex-col items-center text-center">
+      <section className="landing-content relative z-10 mx-auto flex w-full max-w-6xl flex-col items-center px-2 text-center">
+        <div className="absolute right-0 top-0 flex items-center gap-1 rounded-xl border border-pink-300/20 bg-white/40 p-1 backdrop-blur-md">
+          <button onClick={() => onLanguageChange("ru")} className={`rounded-lg px-2.5 py-1.5 text-[10px] font-bold transition ${language === "ru" ? "bg-pink-200 text-black" : "text-zinc-500"}`}>RU</button>
+          <button onClick={() => onLanguageChange("en")} className={`rounded-lg px-2.5 py-1.5 text-[10px] font-bold transition ${language === "en" ? "bg-pink-200 text-black" : "text-zinc-500"}`}>EN</button>
+        </div>
         <div className="landing-symbol mb-8 flex h-16 w-16 items-center justify-center rounded-[22px]">
           <div className="flex items-end gap-[4px]">
             <span className="h-5 w-[4px] rounded-full bg-current" />
@@ -30,7 +36,7 @@ export default function LandingPage({ theme, onSignUp, onSignIn, onToggleTheme }
             <span className="h-9 w-[4px] rounded-full bg-current" />
           </div>
         </div>
-        <h1 className="landing-wordmark text-6xl font-black tracking-[-0.075em] sm:text-8xl lg:text-[9rem]">Rhythmic</h1>
+        <h1 className="landing-wordmark w-full whitespace-nowrap text-[clamp(3.5rem,12vw,9rem)] font-black leading-[1.12] tracking-[-0.06em]">Rhythmic</h1>
         <p className="landing-tagline mt-5 max-w-xl text-sm leading-7 sm:text-base">Find the sound that feels like yours.</p>
         <div className="mt-10 flex w-full max-w-sm flex-col gap-3 sm:flex-row">
           <button onClick={onSignUp} className="landing-primary flex-1 rounded-2xl px-6 py-3.5 text-sm font-semibold">Sign up <span aria-hidden="true">↗</span></button>
