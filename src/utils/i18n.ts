@@ -7,7 +7,7 @@ const translations: Record<string, string> = {
   "Library": "Медиатека",
   "Playlists / albums": "Плейлисты / альбомы",
   "Liked tracks": "Любимые треки",
-  "Listening history": "История прослушиваний",
+  "Listening history": "История",
   "Discover": "Открывайте",
   "Your music": "Ваша музыка",
   "Upload music": "Загрузить музыку",
