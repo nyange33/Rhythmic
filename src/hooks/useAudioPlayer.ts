@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AudioEngine } from "../audio/audioEngine";
+import { AudioEngine } from "../audio/AudioEngine";
 import type { Track } from "../types/track";
 
 export type RepeatMode = "off" | "all" | "one";

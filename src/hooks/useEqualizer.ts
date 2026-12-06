@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import type { AudioEngine } from "../audio/audioEngine";
+import type { AudioEngine } from "../audio/AudioEngine";
 
 export const EQ_PRESETS: Record<string, number[]> = {
   Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],

@@ -7,3 +7,31 @@ services:
       POSTGRES_DB: rhythmic
     ports:
       - "5433:5432"
+
+  api:
+    build: .
+    restart: on-failure
+    depends_on:
+      - postgres
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/rhythmic?sslmode=disable
+      PORT: "8090"
+      PUBLIC_URL: http://localhost:8090
+      GIN_MODE: release
+    ports:
+      - "8090:8090"
+    volumes:
+      - rhythmic-uploads:/app/public/uploads
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    restart: on-failure
+    depends_on:
+      - api
+    ports:
+      - "5173:80"
+
+volumes:
+  rhythmic-uploads:

@@ -1,9 +1,9 @@
-import ProfilePage from "./profilePage";
+import ProfilePage from "./ProfilePage";
 import { tracks as fallbackTracks } from "./data/tracks";
 import { useAudioPlayer } from "./hooks/useAudioPlayer";
 import { LanguageProvider } from "./utils/language";
 import { useEqualizer } from "./hooks/useEqualizer";
-import { EQ_FREQUENCIES } from "./audio/audioEngine";
+import { EQ_FREQUENCIES } from "./audio/AudioEngine";
 import type { Track } from "./types/track";
 import { Cover, NavItem, TrackMenuProvider, TrackRow } from "./components/musicComponents";
 import MusicPages from "./components/pages/musicPages";
@@ -141,7 +141,7 @@ function Equalizer({
   presets: Record<string, number[]>;
   onPreset: (name: string) => void;
   onBand: (index: number, value: number) => void;
-  engine: import("./audio/audioEngine").AudioEngine | null;
+  engine: import("./audio/AudioEngine").AudioEngine | null;
 }) {
   if (!open) return null;
 

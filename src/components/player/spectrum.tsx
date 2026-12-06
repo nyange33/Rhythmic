@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { AudioEngine } from "../../audio/audioEngine";
+import type { AudioEngine } from "../../audio/AudioEngine";
 
 export default function Spectrum({ engine }: { engine: AudioEngine | null }) {
   const ref = useRef<HTMLCanvasElement>(null);
