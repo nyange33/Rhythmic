@@ -1,10 +1,11 @@
 package recommendations
 
 import (
-	"math/rand"
 	"net/http"
-	"time"
+	"sort"
+	"strconv"
 
+	"Rhythmic/internal/models"
 	"Rhythmic/internal/storage"
 
 	"github.com/gin-gonic/gin"
@@ -32,11 +33,8 @@ func handleGetRecommendations(c *gin.Context, svc *Service) {
 	}
 
 	limit := 10
-	if l := c.Query("limit"); l != "" {
-		var lim int
-		if err := c.BindQuery(&lim); err == nil && lim > 0 && lim <= 50 {
-			limit = lim
-		}
+	if parsed, err := strconv.Atoi(c.Query("limit")); err == nil && parsed > 0 && parsed <= 50 {
+		limit = parsed
 	}
 
 	recommendations, err := svc.GetRecommendations(userID, limit)
@@ -84,9 +82,8 @@ func (s *Service) GetRecommendations(userID string, limit int) ([]Recommendation
 	if len(recommendations) < limit {
 		allTracks, err := s.tracks.GetAll()
 		if err == nil {
-			rand.Seed(time.Now().UnixNano())
-			rand.Shuffle(len(allTracks), func(i, j int) {
-				allTracks[i], allTracks[j] = allTracks[j], allTracks[i]
+			sort.SliceStable(allTracks, func(i, j int) bool {
+				return rankTrack(allTracks[i], allTracks[j])
 			})
 
 			for _, track := range allTracks {
@@ -113,3 +110,9 @@ func (s *Service) GetRecommendations(userID string, limit int) ([]Recommendation
 	return recommendations, nil
 }
 
+func rankTrack(left, right models.Track) bool {
+	if left.ListenCount != right.ListenCount {
+		return left.ListenCount > right.ListenCount
+	}
+	return left.ID < right.ID
+}

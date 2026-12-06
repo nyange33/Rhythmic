@@ -17,6 +17,16 @@ export async function deleteAlbum(id: string, token?: string): Promise<void> {
 export async function addTrackToAlbum(albumId: string, trackId: string, token?: string): Promise<void> {
   return requestWithAuth<void>(`/albums/${encodeURIComponent(albumId)}/tracks`, { method: "POST", body: JSON.stringify({ track_id: trackId }) }, token);
 }
+export async function getSavedAlbumIds(token?: string): Promise<string[]> {
+  const response = await requestWithAuth<{ album_ids: string[] }>("/library/albums", {}, token);
+  return response.album_ids || [];
+}
+export async function saveAlbum(albumId: string, token?: string): Promise<void> {
+  await requestWithAuth<void>("/library/albums", { method: "POST", body: JSON.stringify({ album_id: albumId }) }, token);
+}
+export async function unsaveAlbum(albumId: string, token?: string): Promise<void> {
+  await requestWithAuth<void>(`/library/albums/${encodeURIComponent(albumId)}`, { method: "DELETE" }, token);
+}
 export async function removeTrackFromAlbum(albumId: string, trackId: string, token?: string): Promise<void> {
   return requestWithAuth<void>(`/albums/${encodeURIComponent(albumId)}/tracks/${encodeURIComponent(trackId)}`, { method: "DELETE" }, token);
 }

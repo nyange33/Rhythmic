@@ -1,6 +1,7 @@
 package tracks
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -10,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"Rhythmic/internal/middleware"
 	"Rhythmic/internal/models"
@@ -21,8 +24,11 @@ import (
 )
 
 type Service struct {
-	tracks storage.TrackRepository
+	tracks  storage.TrackRepository
+	pending sync.Map
 }
+
+var ErrAudioMissing = errors.New("audio file missing")
 
 func NewService(tracks storage.TrackRepository) *Service {
 	return &Service{tracks: tracks}
@@ -35,15 +41,19 @@ func RegisterRoutes(rg *gin.RouterGroup, svc *Service, authSvc *auth.Service) {
 	g.GET("/genre/:genre", func(c *gin.Context) { handleGetTracksByGenre(c, svc) })
 	g.GET("/popular", func(c *gin.Context) { handleGetPopularTracks(c, svc) })
 	g.GET("/artist/:artist_id", func(c *gin.Context) { handleGetTracksByArtist(c, svc) })
+	g.GET("/mine", auth.RequireAuth(authSvc), middleware.RequireArtistRole(), func(c *gin.Context) { handleMyTracks(c, svc) })
 	g.GET("/:id", func(c *gin.Context) { handleGetTrack(c, svc) })
+	g.GET("/:id/audio", func(c *gin.Context) { handleAudio(c, svc, authSvc) })
+	g.POST("/:id/listen", func(c *gin.Context) { handleIncrementListenCount(c, svc) })
+	g.POST("/:id/play", func(c *gin.Context) { handleIncrementListenCount(c, svc) })
 	protected := rg.Group("/tracks")
 	protected.Use(auth.RequireAuth(authSvc), middleware.RequireArtistRole())
 	protected.POST("", func(c *gin.Context) { handleCreateTrack(c, svc) })
 	protected.POST("/upload", func(c *gin.Context) { handleUploadAudio(c, svc) })
 	protected.POST("/upload-cover", func(c *gin.Context) { handleUploadCover(c) })
+	protected.DELETE("/:id", func(c *gin.Context) { handleDeleteTrack(c, svc) })
+	protected.PUT("/:id/visibility", func(c *gin.Context) { handleTrackVisibility(c, svc) })
 	g.PUT("/:id", func(c *gin.Context) { handleUpdateTrack(c, svc) })
-	g.DELETE("/:id", func(c *gin.Context) { handleDeleteTrack(c, svc) })
-	g.POST("/:id/listen", func(c *gin.Context) { handleIncrementListenCount(c, svc) })
 }
 
 func handleGetAllTracks(c *gin.Context, svc *Service) {
@@ -94,6 +104,14 @@ func handleCreateTrack(c *gin.Context, svc *Service) {
 	req.Artist = user.Username
 	track, err := svc.Create(req)
 	if err != nil {
+		if errors.Is(err, ErrAudioMissing) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if errors.Is(err, storage.ErrArtistRequired) {
+			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create track"})
 		return
 	}
@@ -141,26 +159,13 @@ func handleUploadAudio(c *gin.Context, svc *Service) {
 		}
 	}
 
-	root := "."
-	if _, statErr := os.Stat(filepath.Join(root, "public")); os.IsNotExist(statErr) {
-		root = filepath.Join("..", "..")
-	}
-	fileName := randomHex(12) + ".mp3"
-	outputPath := filepath.Join(root, "public", "uploads", "tracks", fileName)
-	if err := os.MkdirAll(filepath.Dir(outputPath), 0755); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create upload directory"})
-		return
-	}
-	if err := os.WriteFile(outputPath, converted, 0644); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save audio file"})
-		return
-	}
-
+	token := randomHex(16)
+	svc.pending.Store(token, converted)
 	scheme := "http"
 	if c.Request.TLS != nil {
 		scheme = "https"
 	}
-	audioURL := fmt.Sprintf("%s://%s/uploads/tracks/%s", scheme, c.Request.Host, fileName)
+	audioURL := fmt.Sprintf("%s://%s/api/tracks/pending/%s", scheme, c.Request.Host, token)
 	c.JSON(http.StatusOK, UploadAudioResponse{AudioURL: audioURL, Duration: 0})
 }
 
@@ -232,7 +237,26 @@ func handleUpdateTrack(c *gin.Context, svc *Service) {
 }
 
 func handleDeleteTrack(c *gin.Context, svc *Service) {
-	err := svc.Delete(c.Param("id"))
+	userValue, ok := c.Get("user")
+	user, isUser := userValue.(models.User)
+	if !ok || !isUser || user.Role != models.RoleArtist {
+		c.JSON(http.StatusForbidden, gin.H{"error": "artist account required"})
+		return
+	}
+	existing, err := svc.GetByID(c.Param("id"))
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "track not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to delete track"})
+		return
+	}
+	if existing.ArtistID != user.ID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "you can delete only your tracks"})
+		return
+	}
+	err = svc.Delete(c.Param("id"))
 	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "track not found"})
@@ -242,6 +266,52 @@ func handleDeleteTrack(c *gin.Context, svc *Service) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+func handleTrackVisibility(c *gin.Context, svc *Service) {
+	userValue, ok := c.Get("user")
+	user, isUser := userValue.(models.User)
+	if !ok || !isUser || user.Role != models.RoleArtist {
+		c.JSON(http.StatusForbidden, gin.H{"error": "artist account required"})
+		return
+	}
+	var body struct {
+		Hidden bool `json:"hidden"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	existing, err := svc.GetByID(c.Param("id"))
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "track not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update track"})
+		return
+	}
+	if existing.ArtistID != user.ID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "you can change only your tracks"})
+		return
+	}
+	track, err := svc.SetHidden(c.Param("id"), body.Hidden)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update track"})
+		return
+	}
+	c.JSON(http.StatusOK, track)
+}
+
+func handleMyTracks(c *gin.Context, svc *Service) {
+	userValue, _ := c.Get("user")
+	user, _ := userValue.(models.User)
+	tracks, err := svc.GetMine(user.ID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get tracks"})
+		return
+	}
+	c.JSON(http.StatusOK, tracks)
 }
 
 func handleGetTracksByArtist(c *gin.Context, svc *Service) {
@@ -326,6 +396,10 @@ func (s *Service) GetByID(id string) (TrackView, error) {
 }
 
 func (s *Service) Create(req CreateTrackRequest) (TrackView, error) {
+	audio := s.takePending(req.AudioURL)
+	if len(audio) == 0 {
+		return TrackView{}, ErrAudioMissing
+	}
 	track, err := s.tracks.Create(models.Track{
 		Title:    req.Title,
 		Artist:   req.Artist,
@@ -335,11 +409,70 @@ func (s *Service) Create(req CreateTrackRequest) (TrackView, error) {
 		AudioURL: req.AudioURL,
 		CoverURL: req.CoverURL,
 		ArtistID: req.ArtistID,
+		Audio:    audio,
 	})
 	if err != nil {
 		return TrackView{}, err
 	}
+	if req.Duration > 0 {
+		track.Duration = req.Duration
+	}
 	return toView(track), nil
+}
+
+func (s *Service) takePending(audioURL string) []byte {
+	const marker = "/tracks/pending/"
+	index := strings.LastIndex(audioURL, marker)
+	if index < 0 {
+		return nil
+	}
+	token := audioURL[index+len(marker):]
+	if cut := strings.IndexAny(token, "?#/"); cut >= 0 {
+		token = token[:cut]
+	}
+	value, ok := s.pending.LoadAndDelete(token)
+	if !ok {
+		return nil
+	}
+	audio, _ := value.([]byte)
+	return audio
+}
+
+func handleAudio(c *gin.Context, svc *Service, authSvc *auth.Service) {
+	track, err := svc.tracks.GetByID(c.Param("id"))
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "track not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to read audio"})
+		return
+	}
+	if track.Hidden && !ownsHiddenTrack(c, authSvc, track.ArtistID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "track is hidden"})
+		return
+	}
+	audio, err := svc.tracks.Audio(track.ID)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "track not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to read audio"})
+		return
+	}
+	c.Header("Content-Type", "audio/mpeg")
+	http.ServeContent(c.Writer, c.Request, "track.mp3", time.Time{}, bytes.NewReader(audio))
+}
+
+func ownsHiddenTrack(c *gin.Context, authSvc *auth.Service, artistID string) bool {
+	header := c.GetHeader("Authorization")
+	token := strings.TrimPrefix(header, "Bearer ")
+	if token == "" || token == header {
+		return false
+	}
+	user, err := authSvc.UserByToken(token)
+	return err == nil && user.ID == artistID
 }
 
 func (s *Service) Update(id string, req UpdateTrackRequest) (TrackView, error) {
@@ -383,6 +516,26 @@ func (s *Service) Update(id string, req UpdateTrackRequest) (TrackView, error) {
 
 func (s *Service) Delete(id string) error {
 	return s.tracks.Delete(id)
+}
+
+func (s *Service) SetHidden(id string, hidden bool) (TrackView, error) {
+	track, err := s.tracks.SetHidden(id, hidden)
+	if err != nil {
+		return TrackView{}, err
+	}
+	return toView(track), nil
+}
+
+func (s *Service) GetMine(artistID string) ([]TrackView, error) {
+	tracks, err := s.tracks.GetMine(artistID)
+	if err != nil {
+		return nil, err
+	}
+	views := make([]TrackView, len(tracks))
+	for i, track := range tracks {
+		views[i] = toView(track)
+	}
+	return views, nil
 }
 
 func (s *Service) GetByArtistID(artistID string) ([]TrackView, error) {
@@ -438,6 +591,7 @@ func toView(track models.Track) TrackView {
 		ArtistID:    track.ArtistID,
 		ListenCount: track.ListenCount,
 		LikesCount:  track.LikesCount,
+		Hidden:      track.Hidden,
 		CreatedAt:   track.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 	}
 }

@@ -11,13 +11,15 @@ import (
 type AlbumStore struct {
 	mu         sync.RWMutex
 	byID       map[string]models.Album
-	byArtistID map[string][]string // artistID -> album IDs
+	byArtistID map[string][]string
+	saved      map[string]map[string]bool
 }
 
 func NewAlbumStore() *AlbumStore {
 	return &AlbumStore{
 		byID:       make(map[string]models.Album),
 		byArtistID: make(map[string][]string),
+		saved:      make(map[string]map[string]bool),
 	}
 }
 
@@ -175,4 +177,37 @@ func (s *AlbumStore) RemoveTrack(albumID, trackID string) error {
 	}
 
 	return nil // Track not found, but that's ok
+}
+
+func (s *AlbumStore) SavedByUser(userID string) ([]string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	ids := []string{}
+	for id := range s.saved[userID] {
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+func (s *AlbumStore) SaveForUser(userID, albumID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.byID[albumID]; !ok {
+		return storage.ErrNotFound
+	}
+	if s.saved[userID] == nil {
+		s.saved[userID] = map[string]bool{}
+	}
+	s.saved[userID][albumID] = true
+	return nil
+}
+
+func (s *AlbumStore) UnsaveForUser(userID, albumID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.saved[userID] == nil || !s.saved[userID][albumID] {
+		return storage.ErrNotFound
+	}
+	delete(s.saved[userID], albumID)
+	return nil
 }

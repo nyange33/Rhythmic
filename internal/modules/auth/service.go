@@ -2,6 +2,7 @@ package auth
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"strings"
@@ -9,13 +10,12 @@ import (
 
 	"Rhythmic/internal/models"
 	"Rhythmic/internal/storage"
-
-	"golang.org/x/crypto/bcrypt"
 )
 
 var (
 	ErrInvalidCredentials = errors.New("invalid credentials")
 	ErrInvalidRole        = errors.New("invalid role")
+	ErrEmailTooLong       = errors.New("email must be at most 255 characters")
 )
 
 const sessionTTL = 24 * time.Hour
@@ -42,21 +42,24 @@ func (s *Service) Login(req LoginRequest) (AuthResponse, error) {
 	if identifier == "" {
 		identifier = strings.TrimSpace(req.Email)
 	}
-	var user models.User
-	var err error
+	loginName := identifier
 	if strings.Contains(identifier, "@") {
-		user, err = s.users.GetByEmail(identifier)
-	} else {
-		user, err = s.users.GetByUsername(identifier)
+		byEmail, err := s.users.GetByEmail(identifier)
+		if err != nil {
+			if errors.Is(err, storage.ErrNotFound) {
+				return AuthResponse{}, ErrInvalidCredentials
+			}
+			return AuthResponse{}, err
+		}
+		loginName = byEmail.Username
 	}
+	sum := sha256.Sum256([]byte(req.Password))
+	user, err := s.users.Authenticate(loginName, sum[:])
 	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
 			return AuthResponse{}, ErrInvalidCredentials
 		}
 		return AuthResponse{}, err
-	}
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
-		return AuthResponse{}, ErrInvalidCredentials
 	}
 	return s.issue(user)
 }
@@ -95,6 +98,30 @@ func (s *Service) UpdateProfile(id, username, bio string) (UserView, error) {
 	return toView(updated), nil
 }
 
+func (s *Service) SetAvatar(id, avatarURL string) (UserView, error) {
+	if len(avatarURL) == 0 || len(avatarURL) > 3_000_000 {
+		return UserView{}, errors.New("invalid avatar")
+	}
+	user, err := s.users.GetByID(id)
+	if err != nil {
+		return UserView{}, err
+	}
+	user.AvatarURL = avatarURL
+	updated, err := s.users.Update(user)
+	if err != nil {
+		return UserView{}, err
+	}
+	return toView(updated), nil
+}
+
+func (s *Service) Lookup(username string) (UserView, error) {
+	user, err := s.users.GetByUsername(username)
+	if err != nil {
+		return UserView{}, err
+	}
+	return toView(user), nil
+}
+
 func (s *Service) DeleteUser(id string) error {
 	return s.users.Delete(id)
 }
@@ -107,15 +134,19 @@ func (s *Service) createUser(username, email, password, role string) (models.Use
 		return models.User{}, ErrInvalidRole
 	}
 
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
-		return models.User{}, err
+	username = strings.TrimSpace(username)
+	email = strings.ToLower(strings.TrimSpace(email))
+	if role == models.RoleArtist && (email == "" || len([]rune(email)) > 255) {
+		return models.User{}, ErrEmailTooLong
 	}
-
+	if len([]rune(email)) > 255 {
+		return models.User{}, ErrEmailTooLong
+	}
+	sum := sha256.Sum256([]byte(password))
 	return s.users.Create(models.User{
 		Username:     username,
 		Email:        email,
-		PasswordHash: string(hash),
+		PasswordHash: hex.EncodeToString(sum[:]),
 		Role:         role,
 	})
 }
@@ -146,12 +177,17 @@ func newToken() (string, error) {
 }
 
 func toView(user models.User) UserView {
+	created := ""
+	if !user.CreatedAt.IsZero() {
+		created = user.CreatedAt.Format(time.RFC3339)
+	}
 	return UserView{
 		ID:        user.ID,
 		Username:  user.Username,
 		Bio:       user.Bio,
 		Email:     user.Email,
 		Role:      user.Role,
-		CreatedAt: user.CreatedAt.Format(time.RFC3339),
+		AvatarURL: user.AvatarURL,
+		CreatedAt: created,
 	}
 }

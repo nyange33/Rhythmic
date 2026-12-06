@@ -55,6 +55,9 @@ func (s *TrackStore) GetAll() ([]models.Track, error) {
 
 	tracks := make([]models.Track, 0, len(s.byID))
 	for _, track := range s.byID {
+		if track.Hidden {
+			continue
+		}
 		tracks = append(tracks, track)
 	}
 	return tracks, nil
@@ -71,11 +74,37 @@ func (s *TrackStore) GetByArtistID(artistID string) ([]models.Track, error) {
 
 	tracks := make([]models.Track, 0, len(ids))
 	for _, id := range ids {
+		if track, ok := s.byID[id]; ok && !track.Hidden {
+			tracks = append(tracks, track)
+		}
+	}
+	return tracks, nil
+}
+
+func (s *TrackStore) GetMine(artistID string) ([]models.Track, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	ids := s.byArtist[artistID]
+	tracks := make([]models.Track, 0, len(ids))
+	for _, id := range ids {
 		if track, ok := s.byID[id]; ok {
 			tracks = append(tracks, track)
 		}
 	}
 	return tracks, nil
+}
+
+func (s *TrackStore) SetHidden(id string, hidden bool) (models.Track, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	track, ok := s.byID[id]
+	if !ok {
+		return models.Track{}, storage.ErrNotFound
+	}
+	track.Hidden = hidden
+	track.UpdatedAt = time.Now().UTC()
+	s.byID[id] = track
+	return track, nil
 }
 
 func (s *TrackStore) Update(id string, updated models.Track) (models.Track, error) {
@@ -120,6 +149,9 @@ func (s *TrackStore) Search(query string) ([]models.Track, error) {
 	results := []models.Track{}
 
 	for _, track := range s.byID {
+		if track.Hidden {
+			continue
+		}
 		if strings.Contains(strings.ToLower(track.Title), query) ||
 			strings.Contains(strings.ToLower(track.Artist), query) ||
 			strings.Contains(strings.ToLower(track.Album), query) ||
@@ -150,7 +182,7 @@ func (s *TrackStore) GetByGenre(genre string) ([]models.Track, error) {
 
 	var tracks []models.Track
 	for _, track := range s.byID {
-		if track.Genre == genre {
+		if !track.Hidden && track.Genre == genre {
 			tracks = append(tracks, track)
 		}
 	}
@@ -163,6 +195,9 @@ func (s *TrackStore) GetPopular(limit int) ([]models.Track, error) {
 
 	tracks := make([]models.Track, 0, len(s.byID))
 	for _, track := range s.byID {
+		if track.Hidden {
+			continue
+		}
 		tracks = append(tracks, track)
 	}
 
@@ -227,6 +262,16 @@ func (s *TrackStore) DecrementLikesCount(id string) error {
 	track.UpdatedAt = time.Now().UTC()
 	s.byID[id] = track
 	return nil
+}
+
+func (s *TrackStore) Audio(id string) ([]byte, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	track, ok := s.byID[id]
+	if !ok || len(track.Audio) == 0 {
+		return nil, storage.ErrNotFound
+	}
+	return append([]byte(nil), track.Audio...), nil
 }
 
 func (s *TrackStore) Delete(id string) error {

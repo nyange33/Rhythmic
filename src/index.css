@@ -163,13 +163,21 @@ button, input {
 }
 
 .header-ribbons svg {
-  width: 112%;
-  height: 145%;
+  width: 118%;
+  height: 160%;
   position: absolute;
-  left: -6%;
-  top: -22%;
+  left: -9%;
+  top: -30%;
   overflow: visible;
-  animation: ribbonDrift 18s ease-in-out infinite alternate;
+}
+
+.header-ribbons-far {
+  opacity: 0.55;
+  animation: ribbonDrift 28s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite alternate-reverse;
+}
+
+.header-ribbons-near {
+  animation: ribbonDrift 18s cubic-bezier(0.42, 0.02, 0.58, 0.98) infinite alternate;
 }
 
 .header-ribbons path {
@@ -178,16 +186,34 @@ button, input {
   stroke-linecap: round;
   stroke-width: 1.1;
   vector-effect: non-scaling-stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ribbonLine 16s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite alternate;
 }
 
-.header-ribbons path:nth-child(2n) { stroke-width: 0.8; }
-.header-ribbons path:nth-child(3n) { stroke-width: 1.35; }
-.header-ribbons path:nth-child(5n) { stroke-width: 0.7; }
+.header-ribbons path:nth-child(2n) { stroke-width: 0.75; animation-duration: 19s; animation-delay: -4s; }
+.header-ribbons path:nth-child(3n) { stroke-width: 1.35; animation-duration: 13s; animation-delay: -7s; }
+.header-ribbons path:nth-child(4n) { animation-duration: 22s; animation-delay: -2.5s; }
+.header-ribbons path:nth-child(5n) { stroke-width: 0.65; animation-duration: 25s; animation-delay: -11s; }
+.header-ribbons-far path { animation-duration: 24s; }
 
 @keyframes ribbonDrift {
-  0% { transform: translate3d(-1.5%, -2%, 0) rotate(-0.4deg) scaleY(0.98); }
-  45% { transform: translate3d(1%, 1.5%, 0) rotate(0.6deg) scaleY(1.03); }
-  100% { transform: translate3d(-0.5%, -1%, 0) rotate(-0.3deg) scaleY(1); }
+  0% { transform: translate3d(-2.2%, -3%, 0) rotate(-0.55deg) scale(1.02, 0.96); }
+  16% { transform: translate3d(-0.6%, -1.2%, 0) rotate(-0.15deg) scale(1.01, 1); }
+  33% { transform: translate3d(1.1%, 0.4%, 0) rotate(0.35deg) scale(1.03, 1.04); }
+  50% { transform: translate3d(1.8%, 1.8%, 0) rotate(0.65deg) scale(1, 1.05); }
+  66% { transform: translate3d(0.3%, 2.2%, 0) rotate(0.2deg) scale(1.02, 0.99); }
+  83% { transform: translate3d(-1.4%, 0.6%, 0) rotate(-0.4deg) scale(1.01, 1.03); }
+  100% { transform: translate3d(-0.8%, -1.8%, 0) rotate(-0.25deg) scale(1.02, 1); }
+}
+
+@keyframes ribbonLine {
+  0% { transform: translate3d(0, 0, 0); opacity: 0.78; }
+  20% { transform: translate3d(0.8%, -8%, 0); opacity: 1; }
+  40% { transform: translate3d(-0.5%, 3%, 0); opacity: 0.86; }
+  60% { transform: translate3d(1%, 7%, 0); opacity: 1; }
+  80% { transform: translate3d(-0.8%, -2%, 0); opacity: 0.9; }
+  100% { transform: translate3d(0.4%, -5%, 0); opacity: 0.82; }
 }
 
 .animated-header > *:not(.header-ribbons):not(.header-search-container) {
@@ -205,12 +231,17 @@ button, input {
   min-width: 0;
 }
 
+.header-tabs {
+  position: relative;
+  z-index: 2;
+}
+
 @media (min-width: 1024px) {
   .header-search-container {
     position: absolute !important;
     top: 50% !important;
     left: 50% !important;
-    width: min(500px, 45vw) !important;
+    width: min(420px, 32vw) !important;
     transform: translate(-50%, -50%) !important;
     flex: none;
   }

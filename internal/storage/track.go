@@ -9,6 +9,8 @@ type TrackRepository interface {
 	GetByArtistID(artistID string) ([]models.Track, error)
 	Update(id string, track models.Track) (models.Track, error)
 	Delete(id string) error
+	SetHidden(id string, hidden bool) (models.Track, error)
+	GetMine(artistID string) ([]models.Track, error)
 	Search(query string) ([]models.Track, error)
 	GetByIDs(ids []string) ([]models.Track, error)
 	GetByGenre(genre string) ([]models.Track, error)
@@ -16,4 +18,5 @@ type TrackRepository interface {
 	IncrementListenCount(id string) error
 	IncrementLikesCount(id string) error
 	DecrementLikesCount(id string) error
+	Audio(id string) ([]byte, error)
 }

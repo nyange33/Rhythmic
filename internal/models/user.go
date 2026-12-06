@@ -15,6 +15,7 @@ type User struct {
 	Email        string    `json:"email" bson:"email"`
 	PasswordHash string    `json:"-" bson:"password_hash"`
 	Role         string    `json:"role" bson:"role"`
+	AvatarURL    string    `json:"avatar_url" bson:"avatar_url"`
 	CreatedAt    time.Time `json:"created_at" bson:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at" bson:"updated_at"`
 }

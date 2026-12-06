@@ -30,6 +30,59 @@ func RegisterRoutes(rg *gin.RouterGroup, svc *Service, authSvc *auth.Service) {
 	protected.Use(auth.RequireAuth(authSvc), middleware.RequireArtistRole())
 	protected.POST("", func(c *gin.Context) { handleCreateAlbum(c, svc) })
 	protected.POST("/:id/tracks", func(c *gin.Context) { handleAddTrack(c, svc) })
+	protected.PUT("/:id", func(c *gin.Context) { handleUpdateAlbum(c, svc) })
+	protected.DELETE("/:id", func(c *gin.Context) { handleDeleteAlbum(c, svc) })
+	protected.DELETE("/:id/tracks/:track_id", func(c *gin.Context) { handleRemoveTrack(c, svc) })
+	library := rg.Group("/library/albums")
+	library.Use(auth.RequireAuth(authSvc))
+	library.GET("", func(c *gin.Context) { handleSavedAlbums(c, svc) })
+	library.POST("", func(c *gin.Context) { handleSaveAlbum(c, svc) })
+	library.DELETE("/:id", func(c *gin.Context) { handleUnsaveAlbum(c, svc) })
+}
+
+func handleSavedAlbums(c *gin.Context, svc *Service) {
+	value, _ := c.Get("userID")
+	userID, _ := value.(string)
+	ids, err := svc.albums.SavedByUser(userID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get saved albums"})
+		return
+	}
+	if ids == nil {
+		ids = []string{}
+	}
+	c.JSON(http.StatusOK, gin.H{"album_ids": ids})
+}
+
+func handleSaveAlbum(c *gin.Context, svc *Service) {
+	var body struct {
+		AlbumID string `json:"album_id" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "album_id is required"})
+		return
+	}
+	value, _ := c.Get("userID")
+	userID, _ := value.(string)
+	if err := svc.albums.SaveForUser(userID, body.AlbumID); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func handleUnsaveAlbum(c *gin.Context, svc *Service) {
+	value, _ := c.Get("userID")
+	userID, _ := value.(string)
+	if err := svc.albums.UnsaveForUser(userID, c.Param("id")); err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "album not saved"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to remove album"})
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 func handleGetAllAlbums(c *gin.Context, svc *Service) {
@@ -265,16 +318,24 @@ func (s *Service) RemoveTrack(albumID, trackID string) error {
 }
 
 func toView(album models.Album) AlbumView {
+	ids := album.TrackIDs
+	if ids == nil {
+		ids = []string{}
+	}
+	release := ""
+	if !album.ReleaseDate.IsZero() {
+		release = album.ReleaseDate.Format(time.RFC3339)
+	}
 	return AlbumView{
 		ID:          album.ID,
 		Title:       album.Title,
 		ArtistID:    album.ArtistID,
 		ArtistName:  album.ArtistName,
 		CoverURL:    album.CoverURL,
-		ReleaseDate: album.ReleaseDate.Format("2006-01-02T15:04:05Z07:00"),
+		ReleaseDate: release,
 		Genre:       album.Genre,
-		TrackIDs:    album.TrackIDs,
-		CreatedAt:   album.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-		UpdatedAt:   album.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		TrackIDs:    ids,
+		CreatedAt:   album.CreatedAt.Format(time.RFC3339),
+		UpdatedAt:   album.UpdatedAt.Format(time.RFC3339),
 	}
 }

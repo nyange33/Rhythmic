@@ -11,4 +11,7 @@ type AlbumRepository interface {
 	Delete(id string) error
 	AddTrack(albumID, trackID string) error
 	RemoveTrack(albumID, trackID string) error
+	SavedByUser(userID string) ([]string, error)
+	SaveForUser(userID, albumID string) error
+	UnsaveForUser(userID, albumID string) error
 }

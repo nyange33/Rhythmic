@@ -9,17 +9,17 @@ import (
 )
 
 type LikeStore struct {
-	mu         sync.RWMutex
-	byID       map[string]models.Like
-	byUserID   map[string][]string // userID -> like IDs
-	byTrackID  map[string][]string // trackID -> like IDs
+	mu        sync.RWMutex
+	byID      map[string]models.Like
+	byUserID  map[string][]string // userID -> like IDs
+	byTrackID map[string][]string // trackID -> like IDs
 }
 
 func NewLikeStore() *LikeStore {
 	return &LikeStore{
-		byID:       make(map[string]models.Like),
-		byUserID:   make(map[string][]string),
-		byTrackID:  make(map[string][]string),
+		byID:      make(map[string]models.Like),
+		byUserID:  make(map[string][]string),
+		byTrackID: make(map[string][]string),
 	}
 }
 

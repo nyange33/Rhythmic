@@ -7,6 +7,10 @@ type RegisterRequest struct {
 	Role     string `json:"role"`
 }
 
+type AvatarRequest struct {
+	AvatarURL string `json:"avatar_url" binding:"required,max=3000000"`
+}
+
 type UpdateProfileRequest struct {
 	Username string `json:"username" binding:"required,min=3,max=32"`
 	Bio      string `json:"bio" binding:"max=1000"`
@@ -24,6 +28,7 @@ type UserView struct {
 	Bio       string `json:"bio"`
 	Email     string `json:"email"`
 	Role      string `json:"role"`
+	AvatarURL string `json:"avatar_url"`
 	CreatedAt string `json:"created_at"`
 }
 

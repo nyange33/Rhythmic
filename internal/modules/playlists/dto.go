@@ -9,10 +9,10 @@ type CreatePlaylistRequest struct {
 }
 
 type UpdatePlaylistRequest struct {
-	Name        string   `json:"name" binding:"omitempty,min=1,max=255"`
-	Description string   `json:"description" binding:"omitempty,max=1000"`
-	CoverURL    string   `json:"cover_url" binding:"omitempty,url,max=2048"`
-	IsPublic    *bool    `json:"is_public"`
+	Name        string `json:"name" binding:"omitempty,min=1,max=255"`
+	Description string `json:"description" binding:"omitempty,max=1000"`
+	CoverURL    string `json:"cover_url" binding:"omitempty,url,max=2048"`
+	IsPublic    *bool  `json:"is_public"`
 }
 
 type PlaylistView struct {

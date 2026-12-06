@@ -12,4 +12,6 @@ export type Track = {
   color: string;
   audio: string;
   cover?: string;
+  hidden?: boolean;
+  createdAt?: string;
 };

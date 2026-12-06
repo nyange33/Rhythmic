@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"Rhythmic/internal/models"
+	"Rhythmic/internal/modules/auth"
 	"Rhythmic/internal/storage"
 )
 
@@ -21,14 +22,15 @@ func NewService(likeStore storage.LikeRepository, trackStore storage.TrackReposi
 	}
 }
 
-func (s *Service) RegisterRoutes(r *gin.RouterGroup) {
+func (s *Service) RegisterRoutes(r *gin.RouterGroup, authSvc *auth.Service) {
 	g := r.Group("/likes")
+	g.Use(auth.RequireAuth(authSvc))
 	{
 		g.POST("", s.createLike)
 		g.GET("", s.getLikes)
 		g.GET("/check", s.checkLike)
-		g.DELETE("/:id", s.deleteLike)
 		g.DELETE("/track/:track_id", s.deleteLikeByUserAndTrack)
+		g.DELETE("/:id", s.deleteLike)
 	}
 }
 
@@ -38,8 +40,15 @@ func (s *Service) createLike(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-
-	// Check if already liked
+	if userID, ok := c.Get("userID"); ok {
+		if id, ok := userID.(string); ok && id != "" {
+			req.UserID = id
+		}
+	}
+	if req.UserID == "" || req.TrackID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "track_id is required"})
+		return
+	}
 	liked, err := s.likeStore.IsLiked(req.UserID, req.TrackID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to check like status"})
@@ -72,6 +81,10 @@ func (s *Service) createLike(c *gin.Context) {
 func (s *Service) getLikes(c *gin.Context) {
 	userID := c.Query("user_id")
 	trackID := c.Query("track_id")
+	if userID == "" {
+		value, _ := c.Get("userID")
+		userID, _ = value.(string)
+	}
 
 	if userID != "" {
 		likes, err := s.likeStore.GetByUserID(userID)
@@ -141,6 +154,10 @@ func (s *Service) deleteLike(c *gin.Context) {
 
 func (s *Service) deleteLikeByUserAndTrack(c *gin.Context) {
 	userID := c.Query("user_id")
+	if userID == "" {
+		value, _ := c.Get("userID")
+		userID, _ = value.(string)
+	}
 	trackID := c.Param("track_id")
 
 	if userID == "" {

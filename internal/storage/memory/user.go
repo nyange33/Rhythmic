@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"encoding/hex"
 	"strings"
 	"sync"
 	"time"
@@ -105,6 +106,17 @@ func (s *UserStore) Update(user models.User) (models.User, error) {
 	user.UpdatedAt = time.Now().UTC()
 	s.byID[user.ID] = user
 	s.name[newName] = user.ID
+	return user, nil
+}
+
+func (s *UserStore) Authenticate(login string, passwordHash []byte) (models.User, error) {
+	user, err := s.GetByUsername(login)
+	if err != nil {
+		return models.User{}, err
+	}
+	if user.PasswordHash != hex.EncodeToString(passwordHash) {
+		return models.User{}, storage.ErrNotFound
+	}
 	return user, nil
 }
 

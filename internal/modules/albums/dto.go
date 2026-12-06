@@ -11,10 +11,10 @@ type CreateAlbumRequest struct {
 }
 
 type UpdateAlbumRequest struct {
-	Title       string   `json:"title" binding:"omitempty,min=1,max=255"`
-	CoverURL    string   `json:"cover_url" binding:"omitempty,url,max=2048"`
-	ReleaseDate string   `json:"release_date" binding:"omitempty"`
-	Genre       string   `json:"genre" binding:"omitempty,max=100"`
+	Title       string `json:"title" binding:"omitempty,min=1,max=255"`
+	CoverURL    string `json:"cover_url" binding:"omitempty,url,max=2048"`
+	ReleaseDate string `json:"release_date" binding:"omitempty"`
+	Genre       string `json:"genre" binding:"omitempty,max=100"`
 }
 
 type AlbumView struct {

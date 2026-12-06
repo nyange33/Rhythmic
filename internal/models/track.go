@@ -15,6 +15,8 @@ type Track struct {
 	ArtistID    string    `json:"artist_id" bson:"artist_id"`
 	ListenCount int       `json:"listen_count" bson:"listen_count"`
 	LikesCount  int       `json:"likes_count" bson:"likes_count"`
+	Hidden      bool      `json:"hidden" bson:"hidden"`
 	CreatedAt   time.Time `json:"created_at" bson:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at" bson:"updated_at"`
+	Audio       []byte    `json:"-" bson:"-"`
 }

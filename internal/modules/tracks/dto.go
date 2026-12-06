@@ -39,5 +39,6 @@ type TrackView struct {
 	ArtistID    string `json:"artist_id"`
 	ListenCount int    `json:"listen_count"`
 	LikesCount  int    `json:"likes_count"`
+	Hidden      bool   `json:"hidden"`
 	CreatedAt   string `json:"created_at"`
 }

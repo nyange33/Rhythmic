@@ -1,14 +1,14 @@
 import ProfilePage from "./profilePage";
 import { tracks as fallbackTracks } from "./data/tracks";
 import { useAudioPlayer } from "./hooks/useAudioPlayer";
+import { LanguageProvider } from "./utils/language";
 import { useEqualizer } from "./hooks/useEqualizer";
 import { EQ_FREQUENCIES } from "./audio/audioEngine";
 import type { Track } from "./types/track";
-import { Cover, NavItem, TrackRow } from "./components/musicComponents";
+import { Cover, NavItem, TrackMenuProvider, TrackRow } from "./components/musicComponents";
 import MusicPages from "./components/pages/musicPages";
 import { PlaylistDialog, UploadMusicDialog, type PlaylistType, type UploadType } from "./components/dialogs/musicDialogs";
 import AuthDialog, { type AuthMode } from "./components/dialogs/authDialog";
-import ExplorePage from "./components/pages/explorePage";
 import ArtistPage from "./components/pages/artistPage";
 import AlbumDetailPage from "./components/pages/albumDetailPage";
 import HeaderSearch from "./components/headerSearch";
@@ -17,68 +17,67 @@ import TrackDetailPage from "./components/pages/trackDetailPage";
 import Spectrum from "./components/player/spectrum";
 import { addListeningHistory, getListeningHistory, recordTrackPlay } from "./api/history";
 import { translateDom, type Language } from "./utils/i18n";
-import { getAllTracks, createTrack as createApiTrack, uploadAudio, uploadCover } from "./api/tracks";
+import { getAllTracks, createTrack as createApiTrack, deleteTrack, getMyTracks, setTrackHidden, uploadAudio, uploadCover } from "./api/tracks";
 import { getUserPlaylists, createPlaylist as createApiPlaylist, deletePlaylist as deleteApiPlaylist, addTrackToPlaylist, removeTrackFromPlaylist } from "./api/playlists";
-import { getAllAlbums, createAlbum, addTrackToAlbum, type Album } from "./api/albums";
+import { getAllAlbums, createAlbum, addTrackToAlbum, getSavedAlbumIds, saveAlbum, unsaveAlbum, type Album } from "./api/albums";
+import { checkFollow, createFollow, getArtistFollowers, getUserFollows, unfollow } from "./api/follows";
 import { getUserLikes, createLike, deleteLike } from "./api/likes";
-import { getCurrentUser, updateProfile, type AuthResponse } from "./api/auth";
+import { getCurrentUser, lookupUser, updateAvatar, updateProfile, type AuthResponse } from "./api/auth";
+import { getRecommendations } from "./api/recommendations";
 import type { PlaylistItem } from "./types/playlist";
 import { mapApiAlbum, mapApiPlaylist, mapApiTrack } from "./utils/trackAdapter";
+import { countLabel } from "./utils/plural";
 
 import {
   Bell,
-  Disc3,
   ChevronDown,
-  Compass,
   Heart,
   History,
   Home,
   Library,
+  GripVertical,
   ListMusic,
   Menu,
   Pause,
   Play,
   Plus,
+  Repeat1,
   Repeat2,
-  Search,
   Sun,
   Moon,
+  Settings,
   Shuffle,
   SkipBack,
   SkipForward,
   Volume2,
+  VolumeX,
   Upload,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+
+const headerRibbonPaths = [
+  "M-80 16 C 70 48, 100 5, 255 30 S 390 66, 545 28 S 700 2, 835 34 S 980 74, 1125 30 S 1290 6, 1520 35",
+  "M-80 24 C 40 2, 80 80, 190 50 S 330 8, 430 42 S 570 112, 690 66 S 850 5, 970 46 S 1120 118, 1240 65 S 1380 22, 1520 54",
+  "M-80 32 C 55 58, 140 6, 250 36 S 400 78, 530 34 S 680 8, 820 42 S 980 86, 1120 38 S 1280 10, 1520 46",
+  "M-80 40 C 35 74, 115 12, 220 42 S 365 98, 465 56 S 605 2, 730 48 S 875 110, 990 56 S 1135 8, 1260 42 S 1410 94, 1520 30",
+  "M-80 50 C 60 18, 130 92, 245 58 S 390 16, 520 62 S 670 108, 810 54 S 960 14, 1100 64 S 1260 112, 1520 58",
+  "M-80 62 C 40 35, 95 118, 215 73 S 350 32, 475 78 S 620 128, 745 70 S 895 22, 1010 76 S 1155 126, 1280 72 S 1410 36, 1520 80",
+  "M-80 72 C 75 108, 150 38, 270 78 S 410 124, 540 70 S 690 28, 830 84 S 980 128, 1130 74 S 1290 30, 1520 86",
+  "M-80 80 C 40 110, 120 44, 240 82 S 385 132, 505 84 S 645 38, 765 90 S 910 136, 1030 82 S 1170 42, 1300 92 S 1430 124, 1520 74",
+  "M-80 88 C 50 52, 125 130, 255 90 S 400 48, 530 98 S 680 140, 820 88 S 970 46, 1110 100 S 1270 142, 1520 92",
+  "M-80 96 C 45 70, 105 145, 230 100 S 380 54, 500 104 S 645 145, 775 102 S 925 60, 1045 105 S 1190 146, 1315 100 S 1430 74, 1520 110",
+  "M-80 104 C 80 140, 160 72, 290 112 S 430 154, 560 108 S 710 66, 850 116 S 1000 156, 1150 108 S 1310 68, 1520 118",
+  "M-80 112 C 40 145, 135 82, 255 112 S 405 150, 525 114 S 675 80, 795 118 S 940 152, 1060 112 S 1210 82, 1330 120 S 1440 145, 1520 105",
+  "M-80 122 C 65 88, 145 158, 280 124 S 430 90, 570 130 S 720 162, 870 122 S 1030 88, 1180 132 S 1340 160, 1520 124",
+  "M-80 132 C 55 104, 130 152, 280 128 S 435 102, 570 132 S 730 150, 865 128 S 1030 105, 1170 132 S 1360 150, 1520 125",
+  "M-80 142 C 90 168, 170 112, 310 146 S 460 178, 600 140 S 750 108, 900 148 S 1060 176, 1220 138 S 1380 112, 1520 150",
+];
 
 const eqBands = EQ_FREQUENCIES.map((frequency) => ({
   frequency: String(frequency),
   label: frequency >= 1000 ? `${frequency / 1000} kHz` : `${frequency} Hz`,
 }));
-
-const genres = [
-  {
-    name: "Electronic",
-    description: "Synths, beats & future sounds",
-    color: "from-pink-400 to-pink-600",
-  },
-  {
-    name: "Hip-Hop",
-    description: "Beats, bars & underground",
-    color: "from-pink-400 to-pink-600",
-  },
-  {
-    name: "R&B",
-    description: "Smooth nights & soulful vibes",
-    color: "from-pink-400 to-stone-700",
-  },
-  {
-    name: "Ambient",
-    description: "Atmospheric sounds to focus",
-    color: "from-stone-300 to-pink-600",
-  },
-];
 
 function ArtistAvatar({ size = "large", avatarUrl, showArtistDefault = false }: { size?: "small" | "large"; avatarUrl?: string | null; showArtistDefault?: boolean }) {
   const [imageFailed, setImageFailed] = useState(false);
@@ -209,9 +208,8 @@ function formatMetric(value: number) {
   return String(value);
 }
 
-function savedAlbumsKey(userId: string) { return `rhythmic-saved-albums:${userId}`; }
 export default function App() {
-  const [page, setPage] = useState<"home" | "explore" | "profile" | "artist" | "album" | "track" | "library" | "liked" | "history" | "notifications" | "playlists">("home");
+  const [page, setPage] = useState<"home" | "profile" | "artist" | "album" | "track" | "library" | "liked" | "history" | "notifications" | "playlists" | "settings">("home");
   const [tracks, setTracks] = useState(fallbackTracks);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<number | null>(null);
@@ -220,11 +218,19 @@ export default function App() {
   const [selectedTrackId, setSelectedTrackId] = useState<number | null>(null);
   const [trackReturnPage, setTrackReturnPage] = useState<typeof page>("home");
   const [historyIds, setHistoryIds] = useState<number[]>([]);
-  const lastHistoryTrack = useRef<number | null>(null);
+  const listenProgress = useRef({ id: null as number | null, seconds: 0, lastMedia: 0, counted: false });
   const [language, setLanguage] = useState<Language>(() => localStorage.getItem("rhythmic-language") === "en" ? "en" : "ru");
   const [albumReturnPage, setAlbumReturnPage] = useState<Exclude<typeof page, "album" | "track">>("profile");
+  const [artistReturnPage, setArtistReturnPage] = useState<Exclude<typeof page, "artist">>("home");
   const [allAlbums, setAllAlbums] = useState<Album[]>([]);
   const [savedAlbumIds, setSavedAlbumIds] = useState<string[]>([]);
+  const [isFollowingArtist, setIsFollowingArtist] = useState(false);
+  const [followerCount, setFollowerCount] = useState(0);
+  const [followingCount, setFollowingCount] = useState(0);
+  const [followedArtistIds, setFollowedArtistIds] = useState<string[]>([]);
+  const [notesSeen, setNotesSeen] = useState("");
+  const [recommended, setRecommended] = useState<Track[]>([]);
+  const [viewedUser, setViewedUser] = useState<AuthResponse["user"] | null>(null);
   const [profileBio, setProfileBio] = useState("");
   const [sessionUser, setSessionUser] = useState<AuthResponse["user"] | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
@@ -247,6 +253,7 @@ export default function App() {
   const [playlists, setPlaylists] = useState<PlaylistItem[]>([]);
   const [eqOpen, setEqOpen] = useState(false);
   const [playlistOpen, setPlaylistOpen] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   useEffect(() => {
     document.documentElement.lang = language;
@@ -297,15 +304,18 @@ export default function App() {
       setAvatarUrl(null);
       return;
     }
-    const avatarKey = `rhythmic-avatar:${sessionUser.role}:${sessionUser.id}`;
-    setAvatarUrl(localStorage.getItem(avatarKey));
-  }, [sessionUser?.id, sessionUser?.role]);
+    setAvatarUrl(sessionUser.avatar_url || null);
+  }, [sessionUser?.id, sessionUser?.avatar_url]);
 
   const handleAvatarChange = (nextAvatar: string) => {
     if (!sessionUser) return;
-    const avatarKey = `rhythmic-avatar:${sessionUser.role}:${sessionUser.id}`;
-    localStorage.setItem(avatarKey, nextAvatar);
     setAvatarUrl(nextAvatar);
+    const token = localStorage.getItem("token");
+    if (!token) return;
+    void updateAvatar(nextAvatar, token).then((user) => {
+      localStorage.setItem("user", JSON.stringify(user));
+      setSessionUser(user);
+    }).catch((error) => console.error("Failed to save avatar:", error));
   };
 
   useEffect(() => {
@@ -350,19 +360,26 @@ export default function App() {
       return;
     }
     setProfileBio(sessionUser.bio || "");
-    try {
-      setSavedAlbumIds(JSON.parse(localStorage.getItem(savedAlbumsKey(sessionUser.id)) || "[]"));
-    } catch {
-      setSavedAlbumIds([]);
-    }
+    const token = localStorage.getItem("token") || undefined;
+    getSavedAlbumIds(token).then(setSavedAlbumIds).catch(() => setSavedAlbumIds([]));
+    getUserFollows(token).then((items) => { setFollowingCount(items.length); setFollowedArtistIds(items.map((item) => item.artist_id)); }).catch(() => { setFollowingCount(0); setFollowedArtistIds([]); });
+    getArtistFollowers(sessionUser.id, token).then((items) => setFollowerCount(items.length)).catch(() => setFollowerCount(0));
   }, [sessionUser?.id]);
 
   useEffect(() => {
     let active = true;
-    getAllTracks().then((apiTracks) => {
+    const token = localStorage.getItem("token") || undefined;
+    const mine = sessionUser?.role === "artist" ? getMyTracks(token).catch(() => []) : Promise.resolve([]);
+    Promise.all([getAllTracks(), mine]).then(([apiTracks, ownTracks]) => {
       if (!active) return;
-      if (apiTracks.length) {
-        const mapped = apiTracks.map((track, index) => {
+      const merged = [...apiTracks];
+      for (const track of ownTracks) {
+        const index = merged.findIndex((item) => item.id === track.id);
+        if (index >= 0) merged[index] = track;
+        else merged.push(track);
+      }
+      if (merged.length) {
+        const mapped = merged.map((track, index) => {
           const mappedTrack = mapApiTrack(track, index, fallbackTracks);
           return sessionUser && track.artist_id === sessionUser.id ? { ...mappedTrack, artist: sessionUser.username } : mappedTrack;
         }).sort((a, b) => a.id - b.id);
@@ -378,13 +395,11 @@ export default function App() {
     if (!sessionUser) return;
     let active = true;
     const token = localStorage.getItem("token") || undefined;
-    Promise.all([getUserLikes(token), getUserPlaylists(token), getAllAlbums()]).then(([likes, apiPlaylists, albums]) => {
+    Promise.all([getUserLikes(token), getUserPlaylists(token), getAllAlbums(), getSavedAlbumIds(token)]).then(([likes, apiPlaylists, albums, savedIds]) => {
       if (!active) return;
       const likedTrackIds = likes.map((like) => tracks.find((track) => track.backendId === like.track_id)?.id).filter((id): id is number => id !== undefined);
       setLikedIds(likedTrackIds);
       const mappedPlaylists = apiPlaylists.map((item, index) => mapApiPlaylist(item, index, tracks));
-      let savedIds: string[] = [];
-      try { savedIds = JSON.parse(localStorage.getItem(savedAlbumsKey(sessionUser.id)) || "[]"); } catch { savedIds = []; }
       setSavedAlbumIds(savedIds);
       const accountAlbums = albums.filter((item) => item.artist_id === sessionUser.id || savedIds.includes(item.id));
       const mappedAlbums = accountAlbums.map((item, index) => mapApiAlbum(item, index, tracks));
@@ -404,24 +419,95 @@ export default function App() {
     currentTime,
     duration,
     volume,
+    error: playbackError,
     isPlaying,
     playTrack,
     togglePlay,
     seek,
     setVolume,
+    toggleMute,
     next,
     previous,
+    shuffle,
+    repeatMode,
+    toggleShuffle,
+    cycleRepeat,
+    queueIds,
+    clearQueue,
+    removeFromQueue,
+    reorderQueue,
   } = useAudioPlayer(tracks);
 
   const { preset, bands, presets, setBand, selectPreset } = useEqualizer(engine);
   const currentTrack = tracks.find((track) => track.id === currentId) ?? tracks[0];
+  const publicTracks = tracks.filter((track) => !track.hidden);
   const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
+  const queuedTracks = useMemo(() => (queueIds ?? []).map((id) => tracks.find((track) => track.id === id)).filter((track): track is Track => Boolean(track)), [queueIds, tracks]);
+  const followReleases = useMemo(() => {
+    const ids = new Set(followedArtistIds);
+    return tracks
+      .filter((track) => track.artistId && ids.has(track.artistId) && !track.hidden && track.artistId !== sessionUser?.id && track.createdAt)
+      .sort((a, b) => Date.parse(b.createdAt || "") - Date.parse(a.createdAt || ""));
+  }, [followedArtistIds, sessionUser?.id, tracks]);
+  const unseenCount = followReleases.filter((track) => {
+    const at = Date.parse(track.createdAt || "");
+    const seen = Date.parse(notesSeen);
+    return Number.isFinite(at) && Number.isFinite(seen) && at > seen;
+  }).length;
 
   useEffect(() => {
-    if (currentId == null || lastHistoryTrack.current === currentId) return;
-    lastHistoryTrack.current = currentId;
+    if (!sessionUser) { setNotesSeen(""); return; }
+    const key = `rhythmic-notes-seen:${sessionUser.id}`;
+    const existing = localStorage.getItem(key);
+    if (existing) setNotesSeen(existing);
+    else {
+      const now = new Date().toISOString();
+      localStorage.setItem(key, now);
+      setNotesSeen(now);
+    }
+  }, [sessionUser?.id]);
+
+  useEffect(() => {
+    if (!sessionUser || page !== "notifications") return;
+    const key = `rhythmic-notes-seen:${sessionUser.id}`;
+    const now = new Date().toISOString();
+    localStorage.setItem(key, now);
+    setNotesSeen(now);
+  }, [page, sessionUser?.id]);
+
+  const playingListKey = publicTracks.map((track) => `${track.id}:${track.backendId ?? ""}`).join(",");
+
+  useEffect(() => {
+    if (!sessionUser) { setRecommended([]); return; }
+    const userId = sessionUser.id;
+    const shown = new Set(publicTracks.map((track) => track.id));
+    let active = true;
+    getRecommendations(userId, 12).then((items) => {
+      if (!active) return;
+      const mapped = items.map((item) => tracks.find((track) => track.backendId === item.id)).filter((track): track is Track => Boolean(track && !track.hidden && track.artistId !== userId && !shown.has(track.id)));
+      setRecommended(mapped.filter((track, index) => mapped.findIndex((item) => item.id === track.id) === index).slice(0, 6));
+    }).catch(() => { if (active) setRecommended([]); });
+    return () => { active = false; };
+  }, [sessionUser?.id, playingListKey]);
+
+  useEffect(() => {
+    const state = listenProgress.current;
+    if (state.id !== currentId) {
+      listenProgress.current = { id: currentId, seconds: 0, lastMedia: currentTime, counted: false };
+      return;
+    }
+    const delta = currentTime - state.lastMedia;
+    state.lastMedia = currentTime;
+    if (delta < -1 && currentTime < 2) {
+      state.seconds = 0;
+      state.counted = false;
+    }
+    if (!isPlaying || !Number.isFinite(duration) || duration <= 0) return;
+    if (delta > 0 && delta < 2) state.seconds += delta;
+    if (state.counted || state.seconds < duration * 0.6) return;
+    state.counted = true;
     const played = tracks.find((track) => track.id === currentId);
-    if (!played) return;
+    if (!played || currentId == null) return;
     setHistoryIds((current) => {
       const next = [currentId, ...current.filter((id) => id !== currentId)].slice(0, 20);
       const key = sessionUser ? `rhythmic-history:${sessionUser.id}` : "rhythmic-history:guest";
@@ -433,22 +519,29 @@ export default function App() {
       if (localStorage.getItem("token")) void addListeningHistory(played.backendId).catch(() => undefined);
       void recordTrackPlay(played.backendId).catch(() => undefined);
     }
-  }, [currentId, tracks, sessionUser?.id]);
+  }, [currentId, currentTime, duration, isPlaying, sessionUser?.id, tracks]);
 
   const toggleLikeTrack = (id: number) => {
     const track = tracks.find((item) => item.id === id);
     const wasLiked = likedIds.includes(id);
-    setLikedIds((current) => {
-      const next = wasLiked ? current.filter((item) => item !== id) : [...current, id];
-      localStorage.setItem("rhythmic-liked", JSON.stringify(next));
-      return next;
-    });
+    const previousIds = likedIds;
+    const previousLikes = track?.likes;
+    const nextIds = wasLiked ? likedIds.filter((item) => item !== id) : [...likedIds, id];
+    setLikedIds(nextIds);
+    localStorage.setItem("rhythmic-liked", JSON.stringify(nextIds));
     if (track) {
       setTracks((current) => current.map((item) => item.id === id ? { ...item, likes: formatMetric(Math.max(0, parseMetric(item.likes) + (wasLiked ? -1 : 1))) } : item));
     }
     if (sessionUser && track?.backendId) {
       const action = wasLiked ? deleteLike(track.backendId, localStorage.getItem("token") || undefined) : createLike(track.backendId, localStorage.getItem("token") || undefined);
-      void action.catch((error) => console.error("Failed to update liked tracks:", error));
+      void action.catch((error) => {
+        console.error("Failed to update liked tracks:", error);
+        setLikedIds(previousIds);
+        localStorage.setItem("rhythmic-liked", JSON.stringify(previousIds));
+        if (previousLikes !== undefined) {
+          setTracks((current) => current.map((item) => item.id === id ? { ...item, likes: previousLikes } : item));
+        }
+      });
     }
   };
 
@@ -465,9 +558,20 @@ export default function App() {
   };
 
   const openArtistPage = (artistName: string) => {
+    if (page !== "artist") setArtistReturnPage(page);
     setSelectedProfileName(artistName);
+    setViewedUser(null);
+    setIsFollowingArtist(false);
     setSearchQuery("");
     openPage("artist");
+    if (sessionUser && artistName.toLowerCase() !== sessionUser.username.toLowerCase()) {
+      void lookupUser(artistName).then((user) => {
+        setViewedUser(user);
+        const token = localStorage.getItem("token") || undefined;
+        void checkFollow(user.id, token).then((status) => setIsFollowingArtist(status.is_following)).catch(() => setIsFollowingArtist(false));
+        void getArtistFollowers(user.id, token).then((items) => setFollowerCount(items.length)).catch(() => setFollowerCount(0));
+      }).catch(() => setViewedUser(null));
+    }
   };
 
   const openAlbumPage = (id: string) => {
@@ -535,20 +639,74 @@ export default function App() {
     }
   };
 
-  const handleToggleAlbumLibrary = (albumId: string) => {
+  const handleToggleAlbumLibrary = async (albumId: string) => {
     if (!sessionUser) return;
     const album = allAlbums.find((item) => item.id === albumId);
     if (!album || album.artist_id === sessionUser.id) return;
     const isSaved = savedAlbumIds.includes(albumId);
     const nextIds = isSaved ? savedAlbumIds.filter((id) => id !== albumId) : [...savedAlbumIds, albumId];
     setSavedAlbumIds(nextIds);
-    localStorage.setItem(savedAlbumsKey(sessionUser.id), JSON.stringify(nextIds));
+    const token = localStorage.getItem("token") || undefined;
+    try {
+      if (isSaved) await unsaveAlbum(albumId, token);
+      else await saveAlbum(albumId, token);
+    } catch (error) {
+      console.error("Failed to update album library:", error);
+      setSavedAlbumIds(savedAlbumIds);
+      return;
+    }
     const collectionExists = playlists.some((item) => item.type === "Album" && item.backendId === albumId);
     if (!isSaved && !collectionExists) {
       savePlaylists([...playlists, mapApiAlbum(album, playlists.length, tracks)]);
     } else if (isSaved) {
       savePlaylists(playlists.filter((item) => !(item.type === "Album" && item.backendId === albumId)));
     }
+  };
+
+  const handleToggleFollow = async () => {
+    if (!sessionUser || !viewedUser) return;
+    const token = localStorage.getItem("token") || undefined;
+    const next = !isFollowingArtist;
+    setIsFollowingArtist(next);
+    setFollowerCount((count) => Math.max(0, count + (next ? 1 : -1)));
+    try {
+      if (next) await createFollow({ artist_id: viewedUser.id }, token);
+      else await unfollow(viewedUser.id, token);
+      const mine = await getUserFollows(token);
+      setFollowingCount(mine.length);
+    } catch (error) {
+      console.error("Failed to update follow:", error);
+      setIsFollowingArtist(!next);
+      setFollowerCount((count) => Math.max(0, count + (next ? -1 : 1)));
+    }
+  };
+
+  const handleDeleteOwnTrack = async (track: Track) => {
+    if (!sessionUser || sessionUser.role !== "artist" || !track.backendId || track.artistId !== sessionUser.id) return;
+    if (!window.confirm(language === "en" ? `Delete "${track.title}"?` : `Удалить «${track.title}»?`)) return;
+    const token = localStorage.getItem("token") || undefined;
+    try {
+      await deleteTrack(track.backendId, token);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : language === "en" ? "Couldn't delete the track." : "Не удалось удалить трек.");
+      return;
+    }
+    if (playingId === track.id) await playTrack(track);
+    setTracks((current) => current.filter((item) => item.id !== track.id));
+    savePlaylists(playlists.map((item) => ({ ...item, trackIds: item.trackIds.filter((id) => id !== track.id) })));
+  };
+
+  const handleToggleTrackHidden = async (track: Track) => {
+    if (!sessionUser || sessionUser.role !== "artist" || !track.backendId || track.artistId !== sessionUser.id) return;
+    const nextHidden = !track.hidden;
+    const token = localStorage.getItem("token") || undefined;
+    try {
+      await setTrackHidden(track.backendId, nextHidden, token);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : language === "en" ? "Couldn't change the track visibility." : "Не удалось изменить видимость трека.");
+      return;
+    }
+    setTracks((current) => current.map((item) => item.id === track.id ? { ...item, hidden: nextHidden } : item));
   };
 
   const handleSaveProfile = async (nextName: string, nextBio: string) => {
@@ -566,7 +724,7 @@ export default function App() {
       setTracks((current) => current.map((track) => track.artistId === sessionUser.id || track.artist.toLowerCase() === sessionUser.username.toLowerCase() ? { ...track, artist: normalizedName } : track));
       setAllAlbums((current) => current.map((album) => album.artist_id === sessionUser.id ? { ...album, artist_name: normalizedName } : album));
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Не удалось сохранить профиль.");
+      window.alert(error instanceof Error ? error.message : language === "en" ? "Couldn't save the profile." : "Не удалось сохранить профиль.");
     }
   };
 
@@ -671,14 +829,49 @@ export default function App() {
       setUploadOpen(false);
     } catch (error) {
       if (createdTracks.length) setTracks((current) => [...current, ...createdTracks]);
-      setUploadMessage(error instanceof Error ? error.message : "Не удалось загрузить музыку.");
+      setUploadMessage(error instanceof Error ? error.message : language === "en" ? "Couldn't upload the music." : "Не удалось загрузить музыку.");
     }
   };
 
-  const handlePlayTrack = async (id: number) => {
-    const track = tracks.find((item) => item.id === id);
-    if (track) await playTrack(track);
+  const signOut = (openSignIn = false) => {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    setSessionUser(null);
+    setLikedIds([]);
+    setPlaylists([]);
+    setSavedAlbumIds([]);
+    setPlaylistType("Playlist");
+    setAuthMode("signIn");
+    setAuthOpen(openSignIn);
+    setPage("home");
+    setSelectedProfileName("");
   };
+
+  const handlePlayTrack = async (id: number, queueIds?: number[]) => {
+    const track = tracks.find((item) => item.id === id);
+    if (track) await playTrack(track, queueIds);
+  };
+
+  useEffect(() => {
+    if (!sessionUser) return;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (event.code === "Space" && target?.closest("button, a")) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.code === "Space") {
+        event.preventDefault();
+        const track = tracks.find((item) => item.id === currentId) ?? tracks.find((item) => !item.hidden) ?? tracks[0];
+        if (track) void playTrack(track);
+        return;
+      }
+      if (event.code === "ArrowRight") { event.preventDefault(); void next(); }
+      if (event.code === "ArrowLeft") { event.preventDefault(); void previous(); }
+      if (event.code === "KeyM") { event.preventDefault(); toggleMute(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sessionUser, tracks, currentId, playTrack, next, previous, toggleMute]);
 
   if (!sessionUser) {
     return (
@@ -697,6 +890,16 @@ export default function App() {
   }
 
   return (
+    <LanguageProvider language={language}>
+    <TrackMenuProvider value={{
+      playlists: playlists.filter((item) => item.type === "Playlist").map((item) => ({ id: item.id, name: item.name, trackIds: item.trackIds })),
+      onOpenTrack: (id) => { setTrackReturnPage(page); setSelectedTrackId(id); setPage("track"); },
+      onAddToPlaylist: (playlistId, trackId) => { void handleTogglePlaylistTrack(playlistId, trackId); },
+      onCreatePlaylist: () => { setPlaylistType("Playlist"); setPlaylistDialog(true); },
+      onDeleteTrack: (track) => { void handleDeleteOwnTrack(track); },
+      onToggleHidden: (track) => { void handleToggleTrackHidden(track); },
+      canDeleteTrack: (track) => sessionUser.role === "artist" && track.artistId === sessionUser.id,
+    }}>
     <div className="app-shell min-h-screen bg-[#202020] text-white" data-theme={theme}>
       
       <aside className="fixed left-0 top-0 z-40 hidden h-screen w-[250px] border-r border-white/[0.06] bg-[#242424] lg:block">
@@ -710,24 +913,14 @@ export default function App() {
             <Logo />
           </button>
 
-          <div className="mt-10">
-            <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-zinc-700">
-              Discover
-            </p>
-
-            <div className="space-y-1">
-              <NavItem
-                icon={Home}
-                active={page === "home"}
-                onClick={() => openPage("home")}
-              >
-                Home
-              </NavItem>
-
-              <NavItem icon={Compass} active={page === "explore"} onClick={() => openPage("explore")}>Explore</NavItem>
-
-              <NavItem icon={Bell} active={page === "notifications"} onClick={() => openPage("notifications")}>Notifications</NavItem>
-            </div>
+          <div className="mt-10 space-y-1">
+            <NavItem
+              icon={Home}
+              active={page === "home"}
+              onClick={() => openPage("home")}
+            >
+              Home
+            </NavItem>
           </div>
 
           <div className="mt-8">
@@ -758,7 +951,7 @@ export default function App() {
             </div>
 
             <button
-              onClick={() => { setSelectedProfileName(sessionUser.username); setPage("profile"); }}
+              onClick={() => { setSelectedProfileName(sessionUser.username); setPage("profile"); const token = localStorage.getItem("token") || undefined; void getArtistFollowers(sessionUser.id, token).then((items) => setFollowerCount(items.length)).catch(() => {}); void getUserFollows(token).then((items) => setFollowingCount(items.length)).catch(() => {}); }}
               className="group w-full rounded-2xl border border-white/[0.07] bg-white/[0.035] p-3 text-left transition hover:border-pink-400/20 hover:bg-pink-400/[0.05]"
             >
               <div className="flex items-center gap-3">
@@ -826,8 +1019,6 @@ export default function App() {
               >
                 Home
               </NavItem>
-              <NavItem icon={Compass} active={page === "explore"} onClick={() => openPage("explore")}>Explore</NavItem>
-              <NavItem icon={Bell} onClick={() => openPage("notifications")}>Notifications</NavItem>
               <NavItem icon={Library} onClick={() => openPage("library")}>Library</NavItem>
               <NavItem icon={ListMusic} onClick={() => openPage("playlists")}>Playlists / albums</NavItem>
               <NavItem icon={Heart} onClick={() => openPage("liked")}>Liked tracks</NavItem>
@@ -839,6 +1030,9 @@ export default function App() {
                 setSelectedProfileName(sessionUser.username);
                 setPage("profile");
                 setMobileMenu(false);
+                const token = localStorage.getItem("token") || undefined;
+                void getArtistFollowers(sessionUser.id, token).then((items) => setFollowerCount(items.length)).catch(() => {});
+                void getUserFollows(token).then((items) => setFollowingCount(items.length)).catch(() => {});
               }}
               className="absolute bottom-5 left-5 right-5 flex items-center gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.035] p-3 text-left transition hover:border-pink-400/20 hover:bg-pink-400/[0.05]"
             >
@@ -857,15 +1051,11 @@ export default function App() {
         
         <header className="animated-header sticky top-0 z-30 flex h-[76px] items-center border-b border-white/[0.05] px-4 backdrop-blur-xl lg:px-8">
           <div className="header-ribbons" aria-hidden="true">
-            <svg viewBox="0 0 1440 150" preserveAspectRatio="none" role="presentation">
-              <path d="M-80 24 C 40 2, 80 80, 190 50 S 330 8, 430 42 S 570 112, 690 66 S 850 5, 970 46 S 1120 118, 1240 65 S 1380 22, 1520 54" />
-              <path d="M-80 40 C 35 74, 115 12, 220 42 S 365 98, 465 56 S 605 2, 730 48 S 875 110, 990 56 S 1135 8, 1260 42 S 1410 94, 1520 30" />
-              <path d="M-80 62 C 40 35, 95 118, 215 73 S 350 32, 475 78 S 620 128, 745 70 S 895 22, 1010 76 S 1155 126, 1280 72 S 1410 36, 1520 80" />
-              <path d="M-80 80 C 40 110, 120 44, 240 82 S 385 132, 505 84 S 645 38, 765 90 S 910 136, 1030 82 S 1170 42, 1300 92 S 1430 124, 1520 74" />
-              <path d="M-80 96 C 45 70, 105 145, 230 100 S 380 54, 500 104 S 645 145, 775 102 S 925 60, 1045 105 S 1190 146, 1315 100 S 1430 74, 1520 110" />
-              <path d="M-80 112 C 40 145, 135 82, 255 112 S 405 150, 525 114 S 675 80, 795 118 S 940 152, 1060 112 S 1210 82, 1330 120 S 1440 145, 1520 105" />
-              <path d="M-80 16 C 70 48, 100 5, 255 30 S 390 66, 545 28 S 700 2, 835 34 S 980 74, 1125 30 S 1290 6, 1520 35" />
-              <path d="M-80 132 C 55 104, 130 152, 280 128 S 435 102, 570 132 S 730 150, 865 128 S 1030 105, 1170 132 S 1360 150, 1520 125" />
+            <svg className="header-ribbons-far" viewBox="0 0 1440 150" preserveAspectRatio="none" role="presentation">
+              {headerRibbonPaths.map((path, index) => <path key={`far-${index}`} d={path} />)}
+            </svg>
+            <svg className="header-ribbons-near" viewBox="0 0 1440 150" preserveAspectRatio="none" role="presentation">
+              {headerRibbonPaths.map((path, index) => <path key={`near-${index}`} d={path} />)}
             </svg>
           </div>
           <button
@@ -876,30 +1066,72 @@ export default function App() {
           </button>
 
           
-          <HeaderSearch tracks={tracks} value={searchQuery} onChange={setSearchQuery} onPlay={(id) => void handlePlayTrack(id)} onExplore={() => openPage("explore")} onOpenArtist={openArtistPage} />
-
-          
-          <div className="ml-auto flex items-center gap-2">
-            <div className="flex items-center rounded-xl border border-white/[0.08] bg-white/[0.04] p-1 text-[10px] font-semibold">
-              <button onClick={() => { setLanguage("ru"); localStorage.setItem("rhythmic-language", "ru"); }} className={`rounded-lg px-2 py-1.5 transition ${language === "ru" ? "bg-pink-200 text-black" : "text-zinc-500 hover:text-white"}`}>RU</button>
-              <button onClick={() => { setLanguage("en"); localStorage.setItem("rhythmic-language", "en"); }} className={`rounded-lg px-2 py-1.5 transition ${language === "en" ? "bg-pink-200 text-black" : "text-zinc-500 hover:text-white"}`}>EN</button>
-            </div>
+          <HeaderSearch tracks={publicTracks} value={searchQuery} onChange={setSearchQuery} onPlay={(id, queueIds) => void handlePlayTrack(id, queueIds)} onOpenArtist={openArtistPage} />
+          <div className="header-tabs ml-auto flex shrink-0 items-center gap-1 rounded-xl border border-white/[0.08] bg-white/[0.03] p-1">
             <button
               type="button"
-              aria-label={theme === "light" ? "Включить тёмную тему" : "Включить светлую тему"}
-              title={theme === "light" ? "Тёмная тема" : "Светлая тема"}
-              onClick={() => { const nextTheme = theme === "light" ? "dark" : "light"; setTheme(nextTheme); localStorage.setItem("rhythmic-theme", nextTheme); }}
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] text-pink-500 transition duration-300 hover:rotate-12 hover:bg-pink-400/10"
+              onClick={() => openPage("notifications")}
+              aria-current={page === "notifications" ? "page" : undefined}
+              className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-[11px] font-semibold transition lg:px-2.5 ${page === "notifications" ? "bg-pink-400/15 text-pink-300" : "text-zinc-400 hover:bg-white/[0.05] hover:text-white"}`}
             >
-              {theme === "light" ? <Moon size={18} /> : <Sun size={18} />}
+              <span className="relative">
+                <Bell size={15} />
+                {unseenCount > 0 && <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-pink-300" />}
+              </span>
+              <span className="sr-only whitespace-nowrap lg:not-sr-only">Notifications</span>
             </button>
-            {sessionUser ? <><span className="hidden max-w-32 truncate text-xs text-zinc-500 sm:block">{sessionUser.username}</span><button onClick={() => { localStorage.removeItem("token"); localStorage.removeItem("user"); setSessionUser(null); setLikedIds([]); setPlaylists([]); setSavedAlbumIds([]); setPlaylistType("Playlist"); setAuthMode("signIn"); setPage("home"); setSelectedProfileName(""); }} className="header-action-button rounded-xl border border-white/[0.08] px-4 py-2 text-sm transition hover:border-pink-300/30">Sign out</button></> : <><button onClick={() => { setAuthMode("signIn"); setAuthOpen(true); }} className="header-action-button hidden rounded-xl px-4 py-2 text-sm transition hover:bg-white/[0.04] sm:block">Sign in</button><button onClick={() => { setAuthMode("signUp"); setAuthOpen(true); }} className="header-action-button rounded-xl bg-pink-200 px-4 py-2 text-sm font-semibold transition hover:bg-pink-100">Sign up</button></>}
+            <button
+              type="button"
+              onClick={() => openPage("settings")}
+              aria-current={page === "settings" ? "page" : undefined}
+              className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-[11px] font-semibold transition lg:px-2.5 ${page === "settings" ? "bg-pink-400/15 text-pink-300" : "text-zinc-400 hover:bg-white/[0.05] hover:text-white"}`}
+            >
+              <Settings size={15} />
+              <span className="sr-only whitespace-nowrap lg:not-sr-only">Settings</span>
+            </button>
           </div>
         </header>
 
         <div key={page} className="page-transition">
-        {page === "explore" ? (
-          <ExplorePage tracks={tracks} query={searchQuery} playingId={playingId} likedIds={likedIds} onPlay={(id) => void handlePlayTrack(id)} onLike={toggleLikeTrack} onOpenArtist={openArtistPage} />
+        {page === "settings" ? (
+          <div className="px-5 py-10 lg:px-10">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-pink-400">Signed in as</p>
+            <h1 className="mt-2 text-3xl font-bold">Settings</h1>
+            <div className="mt-8 grid max-w-xl gap-4">
+              <section className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-5">
+                <h2 className="text-sm font-semibold">Language</h2>
+                <div className="mt-4 flex w-fit items-center rounded-xl border border-white/[0.08] bg-white/[0.04] p-1 text-xs font-semibold">
+                  <button type="button" onClick={() => { setLanguage("ru"); localStorage.setItem("rhythmic-language", "ru"); }} className={`rounded-lg px-4 py-2 transition ${language === "ru" ? "bg-pink-200 text-black" : "text-zinc-500 hover:text-white"}`}>RU</button>
+                  <button type="button" onClick={() => { setLanguage("en"); localStorage.setItem("rhythmic-language", "en"); }} className={`rounded-lg px-4 py-2 transition ${language === "en" ? "bg-pink-200 text-black" : "text-zinc-500 hover:text-white"}`}>EN</button>
+                </div>
+              </section>
+              <section className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-5">
+                <h2 className="text-sm font-semibold">Theme</h2>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => { setTheme("light"); localStorage.setItem("rhythmic-theme", "light"); }} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition ${theme === "light" ? "bg-pink-200 text-black" : "border border-white/[0.08] text-zinc-400 hover:text-white"}`}><Sun size={15} /> Light theme</button>
+                  <button type="button" onClick={() => { setTheme("dark"); localStorage.setItem("rhythmic-theme", "dark"); }} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition ${theme === "dark" ? "bg-pink-200 text-black" : "border border-white/[0.08] text-zinc-400 hover:text-white"}`}><Moon size={15} /> Dark theme</button>
+                </div>
+              </section>
+              <section className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-5">
+                <h2 className="text-sm font-semibold">Shortcuts</h2>
+                <ul className="mt-4 space-y-2 text-sm">
+                  <li className="flex items-center justify-between gap-4"><span className="text-zinc-400">Play or pause</span><kbd className="rounded-lg border border-white/[0.08] px-2 py-1 text-[11px] text-zinc-300">Space</kbd></li>
+                  <li className="flex items-center justify-between gap-4"><span className="text-zinc-400">Next track</span><kbd className="rounded-lg border border-white/[0.08] px-2 py-1 text-[11px] text-zinc-300">→</kbd></li>
+                  <li className="flex items-center justify-between gap-4"><span className="text-zinc-400">Previous track</span><kbd className="rounded-lg border border-white/[0.08] px-2 py-1 text-[11px] text-zinc-300">←</kbd></li>
+                  <li className="flex items-center justify-between gap-4"><span className="text-zinc-400">Mute</span><kbd className="rounded-lg border border-white/[0.08] px-2 py-1 text-[11px] text-zinc-300">M</kbd></li>
+                </ul>
+              </section>
+              <section className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-5">
+                <h2 className="text-sm font-semibold">Signed in as</h2>
+                <p className="mt-2 truncate text-lg font-semibold">{sessionUser.username}</p>
+                <p className="mt-1 text-xs text-zinc-500">{sessionUser.role === "artist" ? "Artist" : "Listener"}</p>
+                <div className="mt-5 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => signOut(true)} className="rounded-xl bg-pink-200 px-4 py-2.5 text-xs font-semibold text-black transition hover:bg-pink-100">Switch account</button>
+                  <button type="button" onClick={() => signOut()} className="rounded-xl border border-white/[0.08] px-4 py-2.5 text-xs text-zinc-300 transition hover:border-pink-300/30 hover:text-white">Sign out</button>
+                </div>
+              </section>
+            </div>
+          </div>
         ) : page === "library" || page === "liked" || page === "history" || page === "notifications" || page === "playlists" ? (
           <MusicPages
             page={page}
@@ -910,13 +1142,14 @@ export default function App() {
             selectedPlaylistId={selectedPlaylistId}
             onPageChange={openPage}
             onOpenPlaylist={(id) => { setSelectedPlaylistId(id || null); if (id) setPage("playlists"); }}
-            onPlay={(id) => void handlePlayTrack(id)}
+            onPlay={(id, queueIds) => void handlePlayTrack(id, queueIds)}
             onLike={toggleLikeTrack}
             onCreatePlaylist={() => { setPlaylistDialog(true); }}
             onDeletePlaylist={(id) => void handleDeletePlaylist(id)}
             onTogglePlaylistTrack={(playlistId, trackId) => void handleTogglePlaylistTrack(playlistId, trackId)}
             onOpenAlbum={openAlbumPage}
             onOpenArtist={openArtistPage}
+            releases={followReleases}
           />
         ) : page === "track" ? (
           selectedTrackId != null && tracks.some((track) => track.id === selectedTrackId) ? <TrackDetailPage
@@ -930,12 +1163,12 @@ export default function App() {
         ) : page === "artist" ? (
           <ArtistPage
             artistName={selectedProfileName || sessionUser.username}
-            tracks={tracks.filter((track) => track.artist.toLowerCase() === (selectedProfileName || sessionUser.username).toLowerCase())}
+            tracks={tracks.filter((track) => track.artist.toLowerCase() === (selectedProfileName || sessionUser.username).toLowerCase() && (!track.hidden || (selectedProfileName || sessionUser.username).toLowerCase() === sessionUser.username.toLowerCase()))}
             albums={allAlbums.filter((album) => album.artist_name.toLowerCase() === (selectedProfileName || sessionUser.username).toLowerCase())}
             playingId={playingId}
             likedIds={likedIds}
-            onBack={() => openPage("explore")}
-            onPlay={(id) => void handlePlayTrack(id)}
+            onBack={() => openPage(artistReturnPage)}
+            onPlay={(id, queueIds) => void handlePlayTrack(id, queueIds)}
             onLike={toggleLikeTrack}
             onOpenAlbum={openAlbumPage}
             onOpenArtist={openArtistPage}
@@ -947,7 +1180,7 @@ export default function App() {
             playingId={playingId}
             likedIds={likedIds}
             onBack={() => setPage(albumReturnPage)}
-            onPlay={(id) => void handlePlayTrack(id)}
+            onPlay={(id, queueIds) => void handlePlayTrack(id, queueIds)}
             onLike={toggleLikeTrack}
             isSaved={!!selectedAlbumId && (savedAlbumIds.includes(selectedAlbumId) || allAlbums.some((album) => album.id === selectedAlbumId && album.artist_id === sessionUser.id))}
             onToggleLibrary={() => { if (selectedAlbumId) handleToggleAlbumLibrary(selectedAlbumId); }}
@@ -958,7 +1191,7 @@ export default function App() {
         ) : page === "profile" ? (
           <ProfilePage
             displayName={selectedProfileName || sessionUser.username}
-            bio={(selectedProfileName || sessionUser.username).toLowerCase() === sessionUser.username.toLowerCase() ? profileBio : ""}
+            bio={(selectedProfileName || sessionUser.username).toLowerCase() === sessionUser.username.toLowerCase() ? profileBio : (viewedUser?.bio || "")}
             isOwnProfile={(selectedProfileName || sessionUser.username).toLowerCase() === sessionUser.username.toLowerCase()}
             isArtistProfile={(selectedProfileName || sessionUser.username).toLowerCase() !== sessionUser.username.toLowerCase() || sessionUser.role === "artist"}
             tracks={tracks.filter((track) => (selectedProfileName || sessionUser.username).toLowerCase() === sessionUser.username.toLowerCase() ? (track.artistId === sessionUser.id || track.artist.toLowerCase() === sessionUser.username.toLowerCase()) : track.artist.toLowerCase() === (selectedProfileName || sessionUser.username).toLowerCase())}
@@ -966,12 +1199,21 @@ export default function App() {
             playlists={playlists.filter((item) => item.type === "Playlist")}
             currentId={currentId}
             isPlaying={isPlaying}
-            avatarUrl={(selectedProfileName || sessionUser.username).toLowerCase() === sessionUser.username.toLowerCase() ? avatarUrl : null}
+            avatarUrl={(selectedProfileName || sessionUser.username).toLowerCase() === sessionUser.username.toLowerCase() ? avatarUrl : (viewedUser?.avatar_url || null)}
             defaultAvatar={sessionUser.role === "artist" && (selectedProfileName || sessionUser.username).toLowerCase() === "королевски 17"}
             canEditAvatar={(selectedProfileName || sessionUser.username).toLowerCase() === sessionUser.username.toLowerCase()}
             onAvatarChange={handleAvatarChange}
             onSaveProfile={handleSaveProfile}
-            onPlayTrack={(id) => void handlePlayTrack(id)}
+            isFollowing={isFollowingArtist}
+            onToggleFollow={() => void handleToggleFollow()}
+            canFollow={!!viewedUser}
+            followerCount={followerCount}
+            followingCount={followingCount}
+            onPlayTrack={(id, queueIds) => void handlePlayTrack(id, queueIds)}
+            likedIds={likedIds}
+            onLike={toggleLikeTrack}
+            onDeleteTrack={(id) => { const track = tracks.find((item) => item.id === id); if (track) void handleDeleteOwnTrack(track); }}
+            onToggleHidden={(id) => { const track = tracks.find((item) => item.id === id); if (track) void handleToggleTrackHidden(track); }}
             onOpenAlbum={openAlbumPage}
             onOpenPlaylist={(id) => { setSelectedPlaylistId(id); setPage("playlists"); }}
             onOpenArtist={openArtistPage}
@@ -979,7 +1221,7 @@ export default function App() {
         ) : (
           <>
         
-        <section className="relative overflow-hidden border-b border-white/[0.05] px-5 py-16 lg:px-10 lg:py-20">
+        <section className="relative overflow-hidden border-b border-white/[0.05] px-5 py-14 lg:px-10 lg:py-16">
           <div className="pointer-events-none absolute -right-40 -top-40 h-[500px] w-[500px] rounded-full bg-pink-400/[0.06] blur-3xl" />
           <div className="pointer-events-none absolute -left-40 bottom-[-250px] h-[500px] w-[500px] rounded-full bg-stone-500/[0.04] blur-3xl" />
 
@@ -1001,13 +1243,18 @@ export default function App() {
             </p>
 
             <div className="mt-8 flex flex-wrap gap-3">
-              <button onClick={() => openPage("explore")} className="flex items-center gap-2 rounded-xl bg-pink-200 px-5 py-3 text-sm font-semibold text-black transition hover:bg-pink-100">
+              <button
+                type="button"
+                disabled={publicTracks.length === 0}
+                onClick={() => {
+                  const queue = publicTracks.map((item) => item.id);
+                  const nextId = publicTracks.some((item) => item.id === currentId) ? currentId : publicTracks[0]?.id;
+                  if (nextId != null) void handlePlayTrack(nextId, queue);
+                }}
+                className="flex items-center gap-2 rounded-xl bg-pink-200 px-5 py-3 text-sm font-semibold text-black transition hover:bg-pink-100 disabled:cursor-not-allowed disabled:opacity-40"
+              >
                 <Play size={16} fill="currentColor" />
                 Start listening
-              </button>
-
-              <button onClick={() => openPage("explore")} className="rounded-xl border border-white/[0.08] bg-white/[0.02] px-5 py-3 text-sm text-zinc-400 transition hover:bg-white/[0.05] hover:text-white">
-                Explore genres
               </button>
             </div>
           </div>
@@ -1028,71 +1275,44 @@ export default function App() {
                 </h2>
               </div>
 
-              <button onClick={() => openPage("explore")} className="text-xs text-zinc-600 transition hover:text-pink-400">
-                View all
-              </button>
+              <p className="text-xs text-zinc-600">{countLabel(publicTracks.length, language, "track")}</p>
             </div>
 
-            <div className="overflow-x-auto">
-              <div className="min-w-[850px] space-y-1">
-                {tracks.map((track) => (
-                  <TrackRow
-                    key={track.id}
-                    track={track}
-                    active={track.id === playingId}
-                    liked={likedIds.includes(track.id)}
-                    onPlay={() => handlePlayTrack(track.id)}
-                    onLike={() => toggleLikeTrack(track.id)}
-                    onOpenArtist={openArtistPage}
-                  />
-                ))}
-              </div>
+            <div className="space-y-1">
+              {publicTracks.map((track) => (
+                <TrackRow
+                  key={track.id}
+                  track={track}
+                  active={track.id === playingId}
+                  liked={likedIds.includes(track.id)}
+                  onPlay={() => handlePlayTrack(track.id, publicTracks.map((item) => item.id))}
+                  onLike={() => toggleLikeTrack(track.id)}
+                  onOpenArtist={openArtistPage}
+                />
+              ))}
+              {publicTracks.length === 0 && <div className="rounded-2xl border border-dashed border-white/10 px-6 py-12 text-center text-sm text-zinc-500">Здесь пока нет опубликованных треков.</div>}
             </div>
           </section>
 
-          
-          <section className="mt-14">
+          {recommended.length > 0 && <section className="mt-14">
             <div className="mb-5">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-pink-400">
-                Browse
-              </p>
-
-              <h2 className="mt-2 text-2xl font-bold tracking-tight text-white">
-                Explore genres
-              </h2>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-pink-400">For you</p>
+              <h2 className="mt-2 text-2xl font-bold tracking-tight text-white">You might like</h2>
             </div>
-
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {genres.map((genre) => (
-                <button
-                  key={genre.name}
-                  onClick={() => openPage("explore")}
-                  className="group relative overflow-hidden rounded-2xl border border-white/[0.06] bg-white/[0.02] p-5 text-left transition hover:-translate-y-0.5 hover:border-white/[0.1] hover:bg-white/[0.04]"
-                >
-                  <div
-                    className={`absolute -right-10 -top-10 h-28 w-28 rounded-full bg-gradient-to-br ${genre.color} opacity-10 blur-2xl transition group-hover:opacity-20`}
-                  />
-
-                  <div
-                    className={`mb-8 h-1 w-10 rounded-full bg-gradient-to-r ${genre.color}`}
-                  />
-
-                  <h3 className="font-semibold text-white">{genre.name}</h3>
-                  <p className="mt-1 text-xs text-zinc-600">
-                    {genre.description}
-                  </p>
-
-                  <div className="mt-5 flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider text-zinc-700 transition group-hover:text-pink-400">
-                    Explore
-                    <ChevronDown
-                      size={12}
-                      className="-rotate-90 transition group-hover:translate-x-1"
-                    />
-                  </div>
-                </button>
+            <div className="space-y-1">
+              {recommended.map((track) => (
+                <TrackRow
+                  key={track.id}
+                  track={track}
+                  active={track.id === playingId}
+                  liked={likedIds.includes(track.id)}
+                  onPlay={() => handlePlayTrack(track.id, recommended.map((item) => item.id))}
+                  onLike={() => toggleLikeTrack(track.id)}
+                  onOpenArtist={openArtistPage}
+                />
               ))}
             </div>
-          </section>
+          </section>}
         </div>
           </>
         )}
@@ -1106,9 +1326,8 @@ export default function App() {
         theme={theme}
         onModeChange={setAuthMode}
         onClose={() => setAuthOpen(false)}
-        onAuthenticated={(response) => { setSessionUser(response.user); if (response.user.role !== "artist") setPlaylistType("Playlist"); setAuthOpen(false); }}
+        onAuthenticated={(response) => { setSessionUser(response.user); setSelectedProfileName(response.user.username); if (response.user.role !== "artist") setPlaylistType("Playlist"); setLikedIds([]); setPlaylists([]); setSavedAlbumIds([]); setAuthOpen(false); }}
       />
-
       <PlaylistDialog
         open={playlistDialog}
         name={playlistName}
@@ -1141,8 +1360,9 @@ export default function App() {
       
       <div className="fixed bottom-0 left-0 right-0 z-50 border-t border-white/[0.07] bg-[#202020]/98 backdrop-blur-2xl lg:left-[250px]">
         <div className="relative mx-auto max-w-[1600px] px-4 py-3 lg:px-6">
+          {playbackError && <p className="mb-2 text-center text-[11px] text-pink-300">{playbackError}</p>}
           <Equalizer open={eqOpen} onClose={() => setEqOpen(false)} preset={preset} bands={bands} presets={presets} onPreset={selectPreset} onBand={setBand} engine={engine} />
-          <div className="grid grid-cols-[minmax(280px,1fr)_auto_minmax(280px,1fr)] items-center gap-6">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 lg:gap-6">
             
             <div className="flex min-w-0 items-center gap-4">
               <Cover track={currentTrack} size="player" />
@@ -1166,7 +1386,7 @@ export default function App() {
               
               <div className="relative ml-2">
                 <button
-                  onClick={() => setPlaylistOpen((value) => !value)}
+                  onClick={() => { setQueueOpen(false); setPlaylistOpen((value) => !value); }}
                   className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/[0.07] bg-white/[0.025] text-zinc-500 transition hover:border-pink-400/20 hover:bg-pink-400/10 hover:text-pink-400"
                 >
                   <Plus size={17} />
@@ -1178,17 +1398,21 @@ export default function App() {
                       Add to playlist
                     </p>
 
-                    {["Liked songs", ...playlists.map((item) => item.name)].map(
-                      (playlist) => (
-                        <button
-                          key={playlist}
-                          onClick={() => { setPlaylistOpen(false); if (playlist === "Liked songs") { if (!likedIds.includes(currentTrack.id)) toggleLikeTrack(currentTrack.id); } else { const target = playlists.find((item) => item.name === playlist); if (target && !target.trackIds.includes(currentTrack.id)) void handleTogglePlaylistTrack(target.id, currentTrack.id); } }}
-                          className="w-full rounded-xl px-3 py-2 text-left text-xs text-zinc-400 transition hover:bg-white/[0.05] hover:text-white"
-                        >
-                          {playlist}
-                        </button>
-                      ),
-                    )}
+                    <button
+                      onClick={() => { setPlaylistOpen(false); if (!likedIds.includes(currentTrack.id)) toggleLikeTrack(currentTrack.id); }}
+                      className="w-full rounded-xl px-3 py-2 text-left text-xs text-zinc-400 transition hover:bg-white/[0.05] hover:text-white"
+                    >
+                      Liked songs
+                    </button>
+                    {playlists.filter((item) => item.type === "Playlist").map((playlist) => (
+                      <button
+                        key={playlist.id}
+                        onClick={() => { setPlaylistOpen(false); if (!playlist.trackIds.includes(currentTrack.id)) void handleTogglePlaylistTrack(playlist.id, currentTrack.id); }}
+                        className="w-full rounded-xl px-3 py-2 text-left text-xs text-zinc-400 transition hover:bg-white/[0.05] hover:text-white"
+                      >
+                        {playlist.name}
+                      </button>
+                    ))}
 
                     <div className="my-1 border-t border-white/[0.05]" />
 
@@ -1201,12 +1425,63 @@ export default function App() {
                   </div>
                 )}
               </div>
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-label="Queue"
+                  aria-expanded={queueOpen}
+                  onClick={() => { setPlaylistOpen(false); setQueueOpen((value) => !value); }}
+                  className={`flex h-9 w-9 items-center justify-center rounded-xl border transition ${queueOpen ? "border-pink-400/30 bg-pink-400/10 text-pink-300" : "border-white/[0.07] bg-white/[0.025] text-zinc-500 hover:border-pink-400/20 hover:bg-pink-400/10 hover:text-pink-400"}`}
+                >
+                  <ListMusic size={17} />
+                </button>
+                {queueOpen && (
+                  <div className="absolute bottom-12 left-0 z-50 w-72 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#2b2b2b] p-1.5 shadow-2xl">
+                    <div className="flex items-center justify-between px-3 py-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-700">Queue</p>
+                      {queuedTracks.length > 0 && <button type="button" onClick={clearQueue} className="text-[10px] text-zinc-500 transition hover:text-pink-300">Clear queue</button>}
+                    </div>
+                    <div className="max-h-64 overflow-y-auto">
+                      {queuedTracks.map((track) => (
+                        <div
+                          key={track.id}
+                          onDragOver={(event) => event.preventDefault()}
+                          onDrop={(event) => {
+                            event.preventDefault();
+                            const fromId = Number(event.dataTransfer.getData("text/plain"));
+                            if (Number.isInteger(fromId)) reorderQueue(fromId, track.id);
+                          }}
+                          className={`flex items-center gap-1 rounded-xl px-1.5 py-1.5 ${track.id === currentId ? "bg-pink-400/10" : ""}`}
+                        >
+                          <button
+                            type="button"
+                            draggable
+                            aria-label="Reorder"
+                            onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", String(track.id)); }}
+                            className="cursor-grab rounded-lg p-1 text-zinc-600 active:cursor-grabbing"
+                          >
+                            <GripVertical size={14} />
+                          </button>
+                          <button type="button" onClick={() => void handlePlayTrack(track.id)} className="min-w-0 flex-1 truncate text-left text-xs text-zinc-300 transition hover:text-white">
+                            <span className="block truncate font-medium">{track.title}</span>
+                            <span className="block truncate text-[10px] text-zinc-500">{track.artist}</span>
+                          </button>
+                          <button type="button" aria-label="Remove from queue" onClick={() => removeFromQueue(track.id)} className="rounded-lg p-1.5 text-zinc-600 transition hover:text-pink-300">
+                            <X size={13} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    {queuedTracks.length === 0 && <p className="px-3 py-4 text-center text-xs text-zinc-500">Nothing is queued.</p>}
+                  </div>
+                )}
+              </div>
             </div>
 
             
             <div className="flex flex-col items-center">
               <div className="flex items-center justify-center gap-2">
-                <button className="hidden rounded-lg p-2 text-zinc-700 transition hover:text-white sm:block">
+                <button type="button" aria-label="Shuffle" aria-pressed={shuffle} onClick={toggleShuffle} className={`hidden rounded-lg p-2 transition hover:text-white sm:block ${shuffle ? "text-pink-400" : "text-zinc-700"}`}>
                   <Shuffle size={15} />
                 </button>
 
@@ -1235,8 +1510,8 @@ export default function App() {
                   <SkipForward size={18} fill="currentColor" />
                 </button>
 
-                <button className="hidden rounded-lg p-2 text-zinc-700 transition hover:text-white sm:block">
-                  <Repeat2 size={16} />
+                <button type="button" aria-label="Repeat" aria-pressed={repeatMode !== "off"} onClick={cycleRepeat} className={`hidden rounded-lg p-2 transition hover:text-white sm:block ${repeatMode === "off" ? "text-zinc-700" : "text-pink-400"}`}>
+                  {repeatMode === "one" ? <Repeat1 size={16} /> : <Repeat2 size={16} />}
                 </button>
               </div>
 
@@ -1294,7 +1569,9 @@ export default function App() {
               </button>
 
               <div className="hidden items-center gap-2 md:flex">
-                <Volume2 size={16} className="text-zinc-600" />
+                <button type="button" onClick={toggleMute} aria-label={volume === 0 ? "Unmute" : "Mute"} className="rounded-lg p-1.5 text-zinc-600 transition hover:text-white">
+                  {volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                </button>
 
                 <input
                   type="range"
@@ -1434,5 +1711,7 @@ export default function App() {
         }
       `}</style>
     </div>
+    </TrackMenuProvider>
+    </LanguageProvider>
   );
 }

@@ -18,7 +18,7 @@ func RegisterRoutes(r *gin.Engine, svc *Service) {
 
 func handleHealth(c *gin.Context, svc *Service) {
 	c.JSON(http.StatusOK, gin.H{
-		"status": "ok",
+		"status":  "ok",
 		"service": "rhythmic-api",
 	})
 }

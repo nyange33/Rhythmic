@@ -18,6 +18,27 @@ const translations: Record<string, string> = {
   "Sign in": "Войти",
   "Sign up": "Регистрация",
   "Sign out": "Выйти",
+  "Settings": "Настройки",
+  "Theme": "Тема",
+  "Light theme": "Светлая тема",
+  "Dark theme": "Тёмная тема",
+  "Switch account": "Сменить аккаунт",
+  "Shortcuts": "Клавиши",
+  "Play or pause": "Пауза или воспроизведение",
+  "Next track": "Следующий трек",
+  "Previous track": "Предыдущий трек",
+  "Mute": "Без звука",
+  "Queue": "Очередь",
+  "Clear queue": "Очистить очередь",
+  "Remove from queue": "Убрать из очереди",
+  "Nothing is queued.": "В очереди пока пусто.",
+  "You might like": "Рекомендации",
+  "For you": "Для тебя",
+  "New releases from artists you follow.": "Новые релизы артистов, на которых ты подписан.",
+  "Follow artists to see their new tracks here.": "Подпишись на артистов, и их новые треки появятся здесь.",
+  "This track is hidden.": "Этот трек скрыт.",
+  "Signed in as": "Вы вошли как",
+  "Вы вошли как": "Signed in as",
   "Switch theme": "Сменить тему",
   "Find the sound that feels like yours.": "Найдите звук, который станет вашим.",
   "Switch to dark theme": "Включить тёмную тему",
@@ -124,6 +145,8 @@ const translations: Record<string, string> = {
   "No description yet.": "Описания пока нет.",
   "No bio yet.": "Информация пока не добавлена.",
   "Could not play audio.": "Не удалось воспроизвести аудио.",
+  "Could not resume audio.": "Не удалось продолжить воспроизведение.",
+  "Reorder": "Перетащить",
   "Audio file could not be loaded. Check public/music and the filename.": "Не удалось загрузить аудиофайл. Проверьте public/music и имя файла.",
   "Artist page": "Страница артиста",
   "Play latest track": "Слушать последний трек",
@@ -155,6 +178,15 @@ const translations: Record<string, string> = {
   "Like": "Нравится",
   "Liked": "В избранном",
   "Open track details": "Открыть страницу трека",
+  "Open track": "Открыть трек",
+  "Open artist": "Открыть артиста",
+  "Delete track": "Удалить трек",
+  "Hide track": "Скрыть трек",
+  "Show track": "Показать трек",
+  "Hidden": "Скрыт",
+  "Track menu": "Меню трека",
+  "Shuffle": "Перемешать",
+  "Repeat": "Повтор",
   "Change avatar": "Сменить аватар",
   "Rhythmic member": "Участник Rhythmic",
   "Cancel edit": "Отменить",
@@ -192,19 +224,119 @@ const translations: Record<string, string> = {
   "Отмена": "Cancel",
   "Изменить": "Edit",
   "Слушать последний трек": "Play latest track",
-  "Пока нет альбомов": "No albums yet"
+  "Пока нет альбомов": "No albums yet",
+  "Discover new sound": "Новый звук",
+  "Music for": "Музыка для",
+  "every moment.": "каждого момента.",
+  "Discover independent artists, underground gems and sounds you won't find anywhere else.": "Независимые артисты, андеграунд и звуки, которых больше нигде не найти.",
+  "Explore genres": "Жанры",
+  "Trending now": "Сейчас в тренде",
+  "What's playing": "Что играет",
+  "View all": "Смотреть все",
+  "Browse": "Каталог",
+  "Synths, beats & future sounds": "Синтезаторы, биты и звук будущего",
+  "Beats, bars & underground": "Биты, читка и андеграунд",
+  "Smooth nights & soulful vibes": "Мягкие ночи и соул",
+  "Atmospheric sounds to focus": "Атмосферные звуки для фокуса",
+  "Electronic": "Электроника",
+  "Hip-Hop": "Хип-хоп",
+  "Ambient": "Эмбиент",
+  "Pop": "Поп",
+  "Rock": "Рок",
+  "Liked songs": "Любимые песни",
+  "+ New playlist": "+ Новый плейлист",
+  "Playing": "Играет",
+  "EQ": "EQ",
+  "Playlist": "Плейлист",
+  "Album": "Альбом",
+  "Create": "Создать",
+  "selected": "выбрано",
+  "Album name": "Название альбома",
+  "Track name": "Название трека",
+  "e.g. Late night": "например, Поздняя ночь",
+  "Search tracks, artists and genres...": "Поиск треков, артистов и жанров...",
+  "Search tracks, artists and genres": "Поиск треков, артистов и жанров",
+  "Search results": "Результаты поиска",
+  "Explore all": "Весь обзор",
+  "Play": "Слушать",
+  "View profile ·": "Открыть профиль ·",
+  "· Your profile": "· Ваш профиль",
+  "Your profile": "Ваш профиль",
+  "Tracks": "Треки",
+  "Albums": "Альбомы",
+  "Playlists": "Плейлисты",
+  "Followers": "Подписчики",
+  "Описание пока не добавлено.": "No description yet.",
+  "Profile avatar": "Аватар профиля",
+  "Выбери файл изображения.": "Choose an image file.",
+  "Размер изображения должен быть не больше 2 МБ.": "The image must be 2 MB or smaller.",
+  "In library": "В медиатеке",
+  "Add to library": "В медиатеку",
+  "Play album": "Слушать альбом",
+  "Tracks in this album": "Треки в этом альбоме",
+  "Выбери свой трек для добавления": "Выбери свой трек",
+  "Трек не найден.": "Track not found.",
+  "Вернуться на главную и обновить страницу": "Go home and refresh",
+  "Включить тёмную тему": "Switch to dark theme",
+  "Включить светлую тему": "Switch to light theme",
+  "Rhythmic user": "Пользователь Rhythmic",
+  "Свежие звуки, независимые артисты и треки для любого настроения. Выбирай жанр и находи что-то своё.": "Fresh sounds, independent artists and tracks for any mood. Pick a genre and find something of your own.",
+  "Попробуй другой жанр — каталог будет пополняться.": "Try another genre — the catalog will grow.",
+  "Album on Rhythmic": "Альбом на Rhythmic",
+  "Tracklist": "Список треков",
+  "Updates": "Обновления",
+  "R&B": "Ар-н-би",
+  "tracks · Open collection": "треков · Открыть подборку",
+  "Searching…": "Поиск…",
+  "Последние 20 уникальных треков, которые ты слушал.": "The last 20 unique tracks you listened to.",
+  "Открой подборку, запускай её целиком и добавляй треки в один клик.": "Open a collection, play it all the way through and add tracks in one click.",
+  "Не удалось найти то, что ты искал. Попробуй другой запрос.": "Couldn't find what you were looking for. Try another search.",
+  "Не удалось выполнить запрос. Проверь, запущен ли backend.": "The request failed. Check that the backend is running.",
+  "Не удалось загрузить музыку.": "Couldn't upload the music.",
+  "Не удалось удалить трек.": "Couldn't delete the track.",
+  "Не удалось изменить видимость трека.": "Couldn't change the track visibility.",
+  "Не удалось сохранить профиль.": "Couldn't save the profile.",
+  "Couldn't upload the music.": "Не удалось загрузить музыку.",
+  "Couldn't delete the track.": "Не удалось удалить трек.",
+  "Couldn't change the track visibility.": "Не удалось изменить видимость трека.",
+  "Couldn't save the profile.": "Не удалось сохранить профиль.",
+  "The request failed. Check that the backend is running.": "Не удалось выполнить запрос. Проверь, запущен ли backend.",
+  "Couldn't find what you were looking for. Try another search.": "Не удалось найти то, что ты искал. Попробуй другой запрос.",
+  "Artist profile ·": "Профиль артиста ·",
+  "· Open collection": "· Открыть подборку",
+  "· Open album": "· Открыть альбом"
 };
 
 const originalText = new WeakMap<Text, { original: string; translated: string }>();
 const originalAttributes = new WeakMap<Element, Map<string, { original: string; translated: string }>>();
 
+function collapse(value: string) {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+function lookup(value: string, language: Language) {
+  const translation = translations[value];
+  if (!translation) return value;
+  const isRussian = /[А-Яа-яЁё]/.test(value);
+  if (language === "ru") return isRussian ? value : translation;
+  return isRussian ? translation : value;
+}
+
+const dynamicPrefixes = ["Publishing as", "Open artist", "Add", "Delete"];
+
 function translatedValue(value: string, language: Language) {
-  const trimmed = value.trim();
-  const translation = translations[trimmed];
-  if (!translation) return trimmed;
-  const isRussian = /[А-Яа-яЁё]/.test(trimmed);
-  if (language === "ru") return isRussian ? trimmed : translation;
-  return isRussian ? translation : trimmed;
+  const trimmed = collapse(value);
+  const leading = value.match(/^\s*/)?.[0] ?? "";
+  const trailing = value.match(/\s*$/)?.[0] ?? "";
+  const direct = lookup(trimmed, language);
+  if (direct !== trimmed) return `${leading}${direct}${trailing}`;
+  for (const prefix of dynamicPrefixes) {
+    if (!trimmed.startsWith(prefix + " ")) continue;
+    const translatedPrefix = lookup(prefix, language);
+    if (translatedPrefix === prefix) continue;
+    return `${leading}${translatedPrefix} ${trimmed.slice(prefix.length).trim()}${trailing}`;
+  }
+  return value;
 }
 
 export function translateDom(root: ParentNode, language: Language) {
@@ -216,14 +348,11 @@ export function translateDom(root: ParentNode, language: Language) {
     const state = originalText.get(textNode);
     const current = textNode.nodeValue ?? "";
     const original = state && current === state.translated ? state.original : current;
-    const trimmed = original.trim();
-    if (!trimmed) continue;
-    const translated = translatedValue(trimmed, language);
-    const leading = original.match(/^\s*/)?.[0] ?? "";
-    const trailing = original.match(/\s*$/)?.[0] ?? "";
-    const nextValue = `${leading}${translated}${trailing}`;
+    if (!collapse(original)) continue;
+    const translated = translatedValue(original, language);
+    const nextValue = translated;
     if (current !== nextValue) textNode.nodeValue = nextValue;
-    if (translated !== trimmed || state) originalText.set(textNode, { original, translated: nextValue });
+    if (nextValue !== original || state) originalText.set(textNode, { original, translated: nextValue });
   }
   const elements = root instanceof Element ? [root, ...root.querySelectorAll("*")] : Array.from((root as Document).querySelectorAll?.("*") ?? []);
   for (const element of elements) {

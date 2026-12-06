@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"Rhythmic/internal/models"
+	"Rhythmic/internal/modules/auth"
 	"Rhythmic/internal/storage"
 
 	"github.com/gin-gonic/gin"
@@ -19,18 +20,40 @@ func NewService(follows storage.FollowRepository, artists storage.ArtistReposito
 	return &Service{follows: follows, artists: artists}
 }
 
-func RegisterRoutes(rg *gin.RouterGroup, svc *Service) {
+func RegisterRoutes(rg *gin.RouterGroup, svc *Service, authSvc *auth.Service) {
 	g := rg.Group("/follows")
+	g.Use(auth.RequireAuth(authSvc))
 	g.GET("", func(c *gin.Context) { handleGetUserFollows(c, svc) })
 	g.GET("/artist/:artist_id", func(c *gin.Context) { handleGetArtistFollowers(c, svc) })
 	g.GET("/check", func(c *gin.Context) { handleCheckFollow(c, svc) })
 	g.POST("", func(c *gin.Context) { handleCreateFollow(c, svc) })
+	g.DELETE("/artist/:artist_id", func(c *gin.Context) { handleUnfollowSelf(c, svc) })
+	g.DELETE("/user/:user_id/artist/:artist_id", func(c *gin.Context) {
+		err := svc.DeleteByUserAndArtist(c.Param("user_id"), c.Param("artist_id"))
+		if err != nil {
+			if errors.Is(err, storage.ErrNotFound) {
+				c.JSON(http.StatusNotFound, gin.H{"error": "follow not found"})
+				return
+			}
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to unfollow"})
+			return
+		}
+		c.Status(http.StatusNoContent)
+	})
 	g.DELETE("/:id", func(c *gin.Context) { handleDeleteFollow(c, svc) })
-	g.DELETE("/user/:user_id/artist/:artist_id", func(c *gin.Context) { handleUnfollow(c, svc) })
+}
+
+func currentUserID(c *gin.Context) string {
+	value, _ := c.Get("userID")
+	id, _ := value.(string)
+	return id
 }
 
 func handleGetUserFollows(c *gin.Context, svc *Service) {
 	userID := c.Query("user_id")
+	if userID == "" {
+		userID = currentUserID(c)
+	}
 	if userID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "user_id is required"})
 		return
@@ -54,6 +77,9 @@ func handleGetArtistFollowers(c *gin.Context, svc *Service) {
 
 func handleCheckFollow(c *gin.Context, svc *Service) {
 	userID := c.Query("user_id")
+	if userID == "" {
+		userID = currentUserID(c)
+	}
 	artistID := c.Query("artist_id")
 	if userID == "" || artistID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "user_id and artist_id are required"})
@@ -71,6 +97,13 @@ func handleCreateFollow(c *gin.Context, svc *Service) {
 	var req CreateFollowRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if req.UserID == "" {
+		req.UserID = currentUserID(c)
+	}
+	if req.UserID == "" || req.ArtistID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "artist_id is required"})
 		return
 	}
 	follow, err := svc.Create(req)
@@ -98,8 +131,9 @@ func handleDeleteFollow(c *gin.Context, svc *Service) {
 	c.Status(http.StatusNoContent)
 }
 
-func handleUnfollow(c *gin.Context, svc *Service) {
-	err := svc.DeleteByUserAndArtist(c.Param("user_id"), c.Param("artist_id"))
+func handleUnfollowSelf(c *gin.Context, svc *Service) {
+	userID := currentUserID(c)
+	err := svc.DeleteByUserAndArtist(userID, c.Param("artist_id"))
 	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "follow not found"})

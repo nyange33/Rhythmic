@@ -18,10 +18,12 @@ func RegisterRoutes(rg *gin.RouterGroup, svc *Service) {
 }
 
 func RegisterUserRoutes(rg *gin.RouterGroup, svc *Service) {
+	rg.GET("/users/lookup", func(c *gin.Context) { handleLookup(c, svc) })
 	g := rg.Group("/users")
 	g.Use(RequireAuth(svc))
 	g.POST("", func(c *gin.Context) { handleCreateUser(c, svc) })
 	g.PUT("/me", func(c *gin.Context) { handleUpdateProfile(c, svc) })
+	g.PUT("/me/avatar", func(c *gin.Context) { handleAvatar(c, svc) })
 	g.DELETE("/:id", func(c *gin.Context) { handleDeleteUser(c, svc) })
 }
 
@@ -42,6 +44,40 @@ func RequireAuth(svc *Service) gin.HandlerFunc {
 		c.Set("user", user)
 		c.Next()
 	}
+}
+
+func handleLookup(c *gin.Context, svc *Service) {
+	username := strings.TrimSpace(c.Query("username"))
+	if username == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "username is required"})
+		return
+	}
+	user, err := svc.Lookup(username)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "lookup failed"})
+		return
+	}
+	c.JSON(http.StatusOK, user)
+}
+
+func handleAvatar(c *gin.Context, svc *Service) {
+	var req AvatarRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	userID, _ := c.Get("userID")
+	id, _ := userID.(string)
+	updated, err := svc.SetAvatar(id, req.AvatarURL)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, updated)
 }
 
 func handleMe(c *gin.Context, svc *Service) {
@@ -150,7 +186,7 @@ func writeUserErr(c *gin.Context, err error) bool {
 	switch {
 	case errors.Is(err, storage.ErrEmailTaken), errors.Is(err, storage.ErrUsernameTaken):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-	case errors.Is(err, ErrInvalidRole):
+	case errors.Is(err, ErrInvalidRole), errors.Is(err, ErrEmailTooLong):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "request failed"})

@@ -3,8 +3,10 @@ package playlists
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"Rhythmic/internal/models"
+	"Rhythmic/internal/modules/auth"
 	"Rhythmic/internal/storage"
 
 	"github.com/gin-gonic/gin"
@@ -18,8 +20,9 @@ func NewService(playlists storage.PlaylistRepository) *Service {
 	return &Service{playlists: playlists}
 }
 
-func RegisterRoutes(rg *gin.RouterGroup, svc *Service) {
+func RegisterRoutes(rg *gin.RouterGroup, svc *Service, authSvc *auth.Service) {
 	g := rg.Group("/playlists")
+	g.Use(auth.RequireAuth(authSvc))
 	g.GET("", func(c *gin.Context) { handleGetUserPlaylists(c, svc) })
 	g.POST("", func(c *gin.Context) { handleCreatePlaylist(c, svc) })
 	g.GET("/:id", func(c *gin.Context) { handleGetPlaylist(c, svc) })
@@ -30,12 +33,16 @@ func RegisterRoutes(rg *gin.RouterGroup, svc *Service) {
 }
 
 func handleGetUserPlaylists(c *gin.Context, svc *Service) {
-	userID := c.Query("user_id")
-	if userID == "" {
+	userID, _ := c.Get("userID")
+	id, _ := userID.(string)
+	if id == "" {
+		id = c.Query("user_id")
+	}
+	if id == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "user_id is required"})
 		return
 	}
-	playlists, err := svc.GetByUserID(userID)
+	playlists, err := svc.GetByUserID(id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get playlists"})
 		return
@@ -62,7 +69,11 @@ func handleCreatePlaylist(c *gin.Context, svc *Service) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	userID := c.Query("user_id")
+	value, _ := c.Get("userID")
+	userID, _ := value.(string)
+	if userID == "" {
+		userID = c.Query("user_id")
+	}
 	if userID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "user_id is required"})
 		return
@@ -217,10 +228,24 @@ func toView(playlist models.Playlist) PlaylistView {
 		Name:        playlist.Name,
 		Description: playlist.Description,
 		UserID:      playlist.UserID,
-		TrackIDs:    playlist.TrackIDs,
+		TrackIDs:    trackIDs(playlist.TrackIDs),
 		CoverURL:    playlist.CoverURL,
 		IsPublic:    playlist.IsPublic,
-		CreatedAt:   playlist.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-		UpdatedAt:   playlist.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		CreatedAt:   formatPlaylistTime(playlist.CreatedAt),
+		UpdatedAt:   formatPlaylistTime(playlist.UpdatedAt),
 	}
+}
+
+func trackIDs(ids []string) []string {
+	if ids == nil {
+		return []string{}
+	}
+	return ids
+}
+
+func formatPlaylistTime(value time.Time) string {
+	if value.IsZero() {
+		return ""
+	}
+	return value.Format("2006-01-02T15:04:05Z07:00")
 }

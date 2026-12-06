@@ -55,4 +55,3 @@ func RequireListenerRole() gin.HandlerFunc {
 		c.Next()
 	}
 }
-

@@ -32,6 +32,8 @@ export function mapApiTrack(apiTrack: ApiTrack, index: number, fallbackTracks: T
     id,
     backendId: apiTrack.id,
     artistId: apiTrack.artist_id,
+    hidden: Boolean(apiTrack.hidden),
+    createdAt: apiTrack.created_at || undefined,
     title: apiTrack.title,
     artist: apiTrack.artist,
     album: apiTrack.album || fallback?.album || "",

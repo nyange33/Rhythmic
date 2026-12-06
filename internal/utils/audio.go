@@ -39,7 +39,7 @@ func (ac *AudioConverter) ConvertToMP3(inputPath, outputPath string) error {
 		"-i", inputPath,
 		"-codec:a", "libmp3lame",
 		"-b:a", "192k", // 192 kbps bitrate
-		"-y",          // Overwrite output file if exists
+		"-y", // Overwrite output file if exists
 		outputPath,
 	}
 

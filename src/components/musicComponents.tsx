@@ -1,6 +1,24 @@
-import { useState, type ElementType, type ReactNode } from "react";
-import { Heart, MoreHorizontal, Pause, Play } from "lucide-react";
+import { createContext, useContext, useEffect, useRef, useState, type ElementType, type ReactNode } from "react";
+import { Eye, EyeOff, Heart, MoreHorizontal, Pause, Play, Trash2 } from "lucide-react";
 import type { Track } from "../types/track";
+
+export type TrackMenuPlaylist = { id: number; name: string; trackIds: number[] };
+
+type TrackMenuValue = {
+  playlists: TrackMenuPlaylist[];
+  onOpenTrack: (id: number) => void;
+  onAddToPlaylist: (playlistId: number, trackId: number) => void;
+  onCreatePlaylist: () => void;
+  onDeleteTrack?: (track: Track) => void;
+  onToggleHidden?: (track: Track) => void;
+  canDeleteTrack?: (track: Track) => boolean;
+};
+
+const TrackMenuContext = createContext<TrackMenuValue | null>(null);
+
+export function TrackMenuProvider({ value, children }: { value: TrackMenuValue; children: ReactNode }) {
+  return <TrackMenuContext.Provider value={value}>{children}</TrackMenuContext.Provider>;
+}
 
 export function Cover({
   track,
@@ -147,9 +165,20 @@ export function TrackRow({
   onLike: () => void;
   onOpenArtist?: (artistName: string) => void;
 }) {
+  const menu = useContext(TrackMenuContext);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (event: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [menuOpen]);
   return (
     <div
-      className={`group grid grid-cols-[auto_minmax(180px,1fr)_180px_100px_90px] items-center gap-5 rounded-2xl border px-4 py-3 transition ${
+      className={`group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border px-3 py-2.5 transition sm:px-4 sm:py-3 lg:grid-cols-[auto_minmax(140px,1fr)_120px_88px_88px] lg:gap-4 ${
         active
           ? "border-pink-400/20 bg-pink-400/[0.05]"
           : "border-transparent hover:border-white/[0.06] hover:bg-white/[0.025]"
@@ -181,14 +210,21 @@ export function TrackRow({
               Playing
             </span>
           )}
+          {track.hidden && (
+            <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-zinc-500">
+              Hidden
+            </span>
+          )}
         </div>
 
         {onOpenArtist ? <button type="button" onClick={() => onOpenArtist(track.artist)} className="mt-1 block max-w-full truncate text-left text-xs text-zinc-500 transition hover:text-pink-300 hover:underline focus-visible:outline-none focus-visible:text-pink-300" aria-label={`Open artist ${track.artist}`}>{track.artist}</button> : <p className="mt-1 truncate text-xs text-zinc-500">{track.artist}</p>}
       </div>
 
-      <Waveform active={active} compact />
+      <div className="hidden lg:block">
+        <Waveform active={active} compact />
+      </div>
 
-      <div>
+      <div className="hidden lg:block">
         <span className="rounded-full bg-white/[0.04] px-2.5 py-1 text-[10px] text-zinc-500">
           {track.genre}
         </span>
@@ -208,9 +244,26 @@ export function TrackRow({
           <Heart size={16} fill={liked ? "currentColor" : "none"} />
         </button>
 
-        <button className="text-zinc-700 transition hover:text-white">
-          <MoreHorizontal size={17} />
-        </button>
+        <div ref={menuRef} className="relative">
+          <button type="button" aria-label="Track menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)} className="text-zinc-700 transition hover:text-white">
+            <MoreHorizontal size={17} />
+          </button>
+          {menuOpen && (
+            <div className="absolute bottom-8 right-0 z-50 w-48 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#2b2b2b] p-1.5 shadow-2xl">
+              <button type="button" onClick={() => { setMenuOpen(false); menu ? menu.onOpenTrack(track.id) : window.dispatchEvent(new CustomEvent("rhythmic:open-track", { detail: track.id })); }} className="w-full rounded-xl px-3 py-2 text-left text-xs text-zinc-300 transition hover:bg-white/[0.05] hover:text-white">Open track</button>
+              {onOpenArtist && <button type="button" onClick={() => { setMenuOpen(false); onOpenArtist(track.artist); }} className="w-full rounded-xl px-3 py-2 text-left text-xs text-zinc-300 transition hover:bg-white/[0.05] hover:text-white">Open artist</button>}
+              <button type="button" onClick={() => { setMenuOpen(false); onLike(); }} className="w-full rounded-xl px-3 py-2 text-left text-xs text-zinc-300 transition hover:bg-white/[0.05] hover:text-white">{liked ? "Liked" : "Like"}</button>
+              {menu && menu.playlists.length > 0 && <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-700">Add to playlist</p>}
+              {menu?.playlists.map((playlist) => (
+                <button key={playlist.id} type="button" onClick={() => { setMenuOpen(false); menu.onAddToPlaylist(playlist.id, track.id); }} className="w-full rounded-xl px-3 py-2 text-left text-xs text-zinc-400 transition hover:bg-white/[0.05] hover:text-white">
+                  {playlist.trackIds.includes(track.id) ? `✓ ${playlist.name}` : playlist.name}
+                </button>
+              ))}
+              {menu && <button type="button" onClick={() => { setMenuOpen(false); menu.onCreatePlaylist(); }} className="w-full rounded-xl px-3 py-2 text-left text-xs text-pink-400 transition hover:bg-pink-400/[0.06]">+ New playlist</button>}
+              {menu?.canDeleteTrack?.(track) && <div className="mt-1 flex items-center justify-end gap-1 border-t border-white/[0.05] px-1 pt-1"><button type="button" aria-label={track.hidden ? "Show track" : "Hide track"} title={track.hidden ? "Show track" : "Hide track"} onClick={() => { setMenuOpen(false); menu.onToggleHidden?.(track); }} className="rounded-lg p-2 text-zinc-400 transition hover:bg-white/[0.05] hover:text-white">{track.hidden ? <Eye size={15} /> : <EyeOff size={15} />}</button><button type="button" aria-label="Delete track" title="Delete track" onClick={() => { setMenuOpen(false); menu.onDeleteTrack?.(track); }} className="rounded-lg p-2 text-zinc-500 transition hover:bg-red-300/10 hover:text-red-300"><Trash2 size={15} /></button></div>}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
